@@ -1,0 +1,91 @@
+server:
+  # 8080 is often taken by Jenkins on this machine — use 8088 for the lab app
+  port: 8088
+
+spring:
+  application:
+    name: flashsale-v1
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 2s
+  kafka:
+    # Host/IDE → localhost:9092 ; containers → kafka:9093
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: flashsale-lab-logger
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  datasource:
+    # Use 5433 on the host (Docker maps 5433 -> container 5432).
+    # A local Windows Postgres often already owns 5432.
+    url: jdbc:postgresql://localhost:5433/flashsale
+    username: flashsale
+    password: flashsale
+    hikari:
+      maximum-pool-size: 10
+      pool-name: flashsale-hikari
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: flashsale-v1
+      module: "01-flash-sale"
+      version: ${flashsale.metrics-version:v1}
+    distribution:
+      # Must match Timer.builder("flashsale.reserve.latency") names (dots, not underscores).
+      percentiles-histogram:
+        http.server.requests: true
+        flashsale.reserve.latency: true
+        flashsale.strategy.latency: true
+      percentiles:
+        http.server.requests: 0.5, 0.9, 0.95, 0.99
+        flashsale.reserve.latency: 0.5, 0.9, 0.95, 0.99
+        flashsale.strategy.latency: 0.5, 0.9, 0.95, 0.99
+
+flashsale:
+  product-id: sku-hot-1
+  product-name: Hot Gadget
+  initial-stock: ${FLASHSALE_INITIAL_STOCK:100}
+  reservation-ttl-seconds: ${FLASHSALE_RESERVATION_TTL_SECONDS:30}
+  # Teaching knob: sleep between SELECT and UPDATE to widen the race window
+  race-widen-ms: ${FLASHSALE_RACE_WIDEN_MS:0}
+  expiry-fixed-delay-ms: 2000
+  # v1.5: set true (or use profile v15) — JVM lock wraps full reserve TX
+  jvm-sync-enabled: ${FLASHSALE_JVM_SYNC_ENABLED:false}
+  metrics-version: v1
+  reconcile-fixed-delay-ms: 3000
+  # HA lab: set FLASHSALE_INSTANCE_ID=node-a / node-b so you can see which JVM answered
+  instance-id: ${FLASHSALE_INSTANCE_ID:local}
+  outbox-publisher-enabled: ${FLASHSALE_OUTBOX_PUBLISHER_ENABLED:false}
+  outbox-publisher-fixed-delay-ms: ${FLASHSALE_OUTBOX_PUBLISHER_FIXED_DELAY_MS:1000}
+  kafka-topic: ${FLASHSALE_KAFKA_TOPIC:flashsale.events}
+  # naive | skip-locked | shedlock  (HA: start naive to see duplicates, then flip)
+  outbox-publisher-mode: ${FLASHSALE_OUTBOX_PUBLISHER_MODE:naive}
+  outbox-race-widen-ms: ${FLASHSALE_OUTBOX_RACE_WIDEN_MS:0}
+  # Module 02 P1: fake DB latency so cache vs no-cache is obvious in the UI
+  cache-lab-db-delay-ms: ${FLASHSALE_CACHE_LAB_DB_DELAY_MS:25}
+  # Module 03 P1: fake slow “partner” (email/analytics) so sync vs async is obvious
+  pipeline-lab-downstream-delay-ms: ${FLASHSALE_PIPELINE_LAB_DOWNSTREAM_DELAY_MS:800}
+  # Module 03 P2: how often to relay m03_outbox → Kafka
+  pipeline-outbox-fixed-delay-ms: ${FLASHSALE_PIPELINE_OUTBOX_FIXED_DELAY_MS:500}
+
+
+logging:
+  level:
+    com.systemslab.flashsale: INFO

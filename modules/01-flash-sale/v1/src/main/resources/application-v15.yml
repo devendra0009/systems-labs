@@ -1,0 +1,15 @@
+# Activate with: $env:SPRING_PROFILES_ACTIVE = "v15"
+# Correct JVM synchronized order: lock → TX → commit → unlock
+
+spring:
+  application:
+    name: flashsale-v1.5
+
+flashsale:
+  jvm-sync-enabled: true
+  metrics-version: v1.5
+
+management:
+  metrics:
+    tags:
+      version: v1.5

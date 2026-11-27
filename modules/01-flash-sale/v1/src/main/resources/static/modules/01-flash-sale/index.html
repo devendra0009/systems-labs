@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Flash Sale Lab — Module 01</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <p class="nav-back"><a href="/">← Systems Lab</a></p>
+    <header>
+      <p class="eyebrow">Module 01 · flash-sale spiral</p>
+      <h1>Flash Sale Lab</h1>
+      <p class="lede">
+        Same problem, several techniques. Each column has its <strong>own stock row</strong>
+        so you can hammer them side by side and compare drift.
+        ·
+        <a href="journey.html">Journey map</a> — problems covered &amp; solutions (incl. outbox → Kafka).
+      </p>
+      <p class="instance-banner" id="instanceBanner" hidden>
+        Last response from JVM: <code id="instanceId">—</code>
+        <span class="muted">(HA: nginx load-balances across node-a / node-b)</span>
+      </p>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="Lab version">
+      <button type="button" class="tab active" data-tab="all">Compare all</button>
+      <button type="button" class="tab" data-tab="v1">V1</button>
+      <button type="button" class="tab" data-tab="v15">V1.5</button>
+      <button type="button" class="tab" data-tab="v2">V2</button>
+      <button type="button" class="tab" data-tab="v3">V3</button>
+      <button type="button" class="tab" data-tab="v4">V4</button>
+      <button type="button" class="tab" data-tab="v45">V4.5</button>
+      <button type="button" class="tab" data-tab="v5">V5</button>
+    </div>
+
+    <section id="board" class="board board-all"></section>
+
+    <section class="log-panel">
+      <h2>What just happened</h2>
+      <p class="hint">
+        Server feed for all labs (or filter with the tabs).
+        <code>[k6]</code> / <code>[browser]</code> · version tag on each line.
+      </p>
+      <label class="filter">
+        Log filter
+        <select id="logFilter">
+          <option value="">all versions</option>
+          <option value="v1">v1</option>
+          <option value="v15">v15</option>
+          <option value="v2">v2</option>
+          <option value="v3">v3</option>
+          <option value="v4">v4</option>
+          <option value="v45">v45</option>
+          <option value="v5">v5</option>
+        </select>
+      </label>
+      <pre id="log">Waiting for activity…</pre>
+    </section>
+
+    <footer>
+      <p>
+        APIs: <code>/api/lab/v1|…|v45|v5/...</code>
+        · Redis labs need <code>.\dev.ps1 up</code>
+        · k6: <code>$env:VERSION="v45"; .\dev.ps1 bench fixed</code>
+      </p>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

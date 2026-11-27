@@ -1,0 +1,172 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Reserve RPS by outcome (colors = different outcomes)",
+      "description": "Each color is one series from the legend, e.g. success vs sold_out vs error.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "id": 1,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(flashsale_reserve_total[1m]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Reserve latency p50 / p90 / p95",
+      "description": "Requires quantile series from the app. Colors = different percentiles.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "id": 2,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "avg(flashsale_reserve_latency_seconds{quantile=\"0.5\"})",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "avg(flashsale_reserve_latency_seconds{quantile=\"0.9\"})",
+          "legendFormat": "p90",
+          "refId": "B"
+        },
+        {
+          "expr": "avg(flashsale_reserve_latency_seconds{quantile=\"0.95\"})",
+          "legendFormat": "p95",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "V3 optimistic retries (colors = conflict / recovered / exhausted)",
+      "description": "Yellow/blue/green are just Grafana colors for each result label. conflict=lost race, recovered=extra attempts that later won, exhausted=gave up.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "id": 9,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (result) (rate(flashsale_optimistic_retry_total[1m]) or rate(flashsale_optimistic_retries_total[1m]))",
+          "legendFormat": "{{result}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Optimistic retry totals (raw counters)",
+      "description": "Absolute counts since app start — useful if rate() graph looks empty after the test ended. conflict / recovered / exhausted are different colors in the legend.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "id": 12,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (result) (flashsale_optimistic_retry_total or flashsale_optimistic_retries_total)",
+          "legendFormat": "{{result}}",
+          "refId": "A"
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" }
+    },
+    {
+      "type": "stat",
+      "title": "Stock by lab",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 16 },
+      "id": 3,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "flashsale_stock_gauge", "legendFormat": "{{lab_version}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "type": "stat",
+      "title": "Drift by lab",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 16 },
+      "id": 4,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "flashsale_invariant_drift", "legendFormat": "{{lab_version}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" }
+    },
+    {
+      "type": "timeseries",
+      "title": "Stock + drift over time (colors = lab versions)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "id": 7,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "flashsale_stock_gauge", "legendFormat": "stock {{lab_version}}", "refId": "A" },
+        { "expr": "flashsale_invariant_drift", "legendFormat": "drift {{lab_version}}", "refId": "B" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "V5 Redis↔DB drift (0 = aligned)",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 24 },
+      "id": 13,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "flashsale_redis_db_drift",
+          "legendFormat": "{{lab_version}} redis - db",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Hikari connections",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 24 },
+      "id": 8,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "hikaricp_connections_active{pool=\"flashsale-hikari\"}",
+          "legendFormat": "active",
+          "refId": "A"
+        },
+        {
+          "expr": "hikaricp_connections_pending{pool=\"flashsale-hikari\"}",
+          "legendFormat": "pending",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Reserve non-success RPS",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 31 },
+      "id": 11,
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (outcome, lab_version) (rate(flashsale_reserve_total{outcome!=\"success\"}[1m]))",
+          "legendFormat": "{{lab_version}} {{outcome}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["systems-lab", "01-flash-sale"],
+  "templating": { "list": [] },
+  "time": { "from": "now-30m", "to": "now" },
+  "refresh": "5s",
+  "title": "01 Flash Sale Lab",
+  "uid": "flashsale-01-v1",
+  "version": 4
+}

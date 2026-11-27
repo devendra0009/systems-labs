@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Systems Lab</title>
+  <link rel="stylesheet" href="/portal.css" />
+</head>
+<body>
+  <main class="portal">
+    <h1 class="brand">Systems <span>Lab</span></h1>
+    <p class="tagline">
+      Spiral systems lessons: break it under load, learn why, then add one technique.
+      Pick a module to enter its lab UI.
+    </p>
+
+    <ol class="roadmap" aria-label="Module roadmap">
+      <li class="done"><span>01</span> Flash-sale</li>
+      <li class="done"><span>02</span> Cache</li>
+      <li class="done"><span>03</span> Kafka</li>
+      <li class="done"><span>04</span> DB load</li>
+      <li><span>05</span> Resilience</li>
+      <li><span>06</span> Observability</li>
+      <li><span>07</span> Rate limit</li>
+      <li><span>08</span> Cells</li>
+      <li><span>09</span> Realtime</li>
+      <li><span>10</span> Consensus</li>
+    </ol>
+
+    <div class="module-grid">
+      <a class="module-card" href="/modules/01-flash-sale/index.html">
+        <p class="mod-id">MODULE 01</p>
+        <h2>Flash-sale inventory</h2>
+        <p>
+          Limited stock vs many buyers — races, locks, atomic update, Redis gate,
+          HA + outbox → Kafka. Journey map lists every case you covered.
+        </p>
+        <span class="status">Ready · open lab</span>
+      </a>
+
+      <a class="module-card" href="/modules/02-redis-caching/index.html">
+        <p class="mod-id">MODULE 02</p>
+        <h2>Redis caching</h2>
+        <p>
+          Hot reads, stale after write, stampede, fill races, cold restart, multi-node —
+          P1–P6 live.
+        </p>
+        <span class="status">P1–P6 · open</span>
+      </a>
+
+      <a class="module-card" href="/modules/03-kafka-pipeline/index.html">
+        <p class="mod-id">MODULE 03</p>
+        <h2>Kafka pipeline</h2>
+        <p>
+          Async off the request path, outbox, lag/backpressure, idempotent consumer, DLQ —
+          P1–P6 live.
+        </p>
+        <span class="status">P1–P6 · open</span>
+      </a>
+
+      <a class="module-card" href="/modules/04-db-under-load/index.html">
+        <p class="mod-id">MODULE 04</p>
+        <h2>DB under load</h2>
+        <p>
+          Missing indexes, connection pool exhaustion, N+1 queries, long locks, and read
+          replica lag — why Postgres slows down and how to fix it.
+        </p>
+        <span class="status">P1–P6 · open</span>
+      </a>
+
+      <a class="module-card soon" href="#" aria-disabled="true">
+        <p class="mod-id">MODULE 05</p>
+        <h2>Resilience</h2>
+        <p>
+          Timeouts, retries with backoff + jitter, circuit breaker, and bulkhead — stop
+          one slow dependency from taking down the whole app.
+        </p>
+        <span class="status planned">Planned</span>
+      </a>
+
+      <a class="module-card soon" href="#" aria-disabled="true">
+        <p class="mod-id">MODULE 06</p>
+        <h2>Observability</h2>
+        <p>
+          RED/USE metrics, structured logs, traces, and SLO alerts — know what broke
+          and where in seconds instead of guessing.
+        </p>
+        <span class="status planned">Planned</span>
+      </a>
+
+      <a class="module-card soon" href="#" aria-disabled="true">
+        <p class="mod-id">MODULE 07</p>
+        <h2>Rate limiter</h2>
+        <p>
+          Protect the system when traffic spikes — token bucket / sliding window at the edge
+          so one flood does not melt downstream.
+        </p>
+        <span class="status planned">Planned</span>
+      </a>
+
+      <a class="module-card soon" href="#" aria-disabled="true">
+        <p class="mod-id">MODULE 08</p>
+        <h2>Cell router</h2>
+        <p>
+          Isolate blast radius with cells — shard traffic so a bad cell fails closed without
+          taking the whole fleet down.
+        </p>
+        <span class="status planned">Planned</span>
+      </a>
+
+      <a class="module-card soon" href="#" aria-disabled="true">
+        <p class="mod-id">MODULE 09</p>
+        <h2>Realtime board</h2>
+        <p>
+          Live updates at scale — fan-out, presence, and backpressure when thousands of
+          clients stay connected.
+        </p>
+        <span class="status planned">Planned</span>
+      </a>
+
+      <a class="module-card soon" href="#" aria-disabled="true">
+        <p class="mod-id">MODULE 10</p>
+        <h2>Consensus lite</h2>
+        <p>
+          Agreement with a small consensus toy — leader election / quorum so nodes agree
+          without a single brain.
+        </p>
+        <span class="status planned">Planned</span>
+      </a>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,43 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # App on host (IDE / java -jar) — Windows/Mac Docker Desktop
+  - job_name: flashsale-01-host
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8088"]
+        labels:
+          module: "01-flash-sale"
+          version: "v1"
+
+  # App in Compose profile "app" (optional — down when you use app-local)
+  - job_name: flashsale-01-container
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["flashsale-app:8088"]
+        labels:
+          module: "01-flash-sale"
+          version: "v1"
+
+  # HA profile: two JVMs behind nginx
+  - job_name: flashsale-01-ha
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["flashsale-a:8088"]
+        labels:
+          module: "01-flash-sale"
+          instance_id: "node-a"
+      - targets: ["flashsale-b:8088"]
+        labels:
+          module: "01-flash-sale"
+          instance_id: "node-b"
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]

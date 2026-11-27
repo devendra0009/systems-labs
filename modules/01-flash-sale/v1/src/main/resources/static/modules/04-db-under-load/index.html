@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Module 04 · DB under load</title>
+  <link rel="stylesheet" href="/portal.css" />
+  <link rel="stylesheet" href="lab.css" />
+</head>
+<body>
+  <main class="portal lab">
+    <p class="nav-back"><a href="/">← Systems Lab</a></p>
+
+    <p class="eyebrow">Module 04 · DB under load</p>
+    <h1 class="brand" id="title">P1 · <span>Missing index &amp; full table scan</span></h1>
+    <p class="tagline" id="tagline">
+      Without an index on <code>customer_email</code>, Postgres reads every row in the table.
+      Add a B-tree index and watch <code>EXPLAIN ANALYZE</code> jump straight to the matching rows.
+    </p>
+
+    <div class="mode-row" role="tablist" aria-label="Problem">
+      <button type="button" class="mode active" data-problem="p1">P1 Missing index</button>
+      <button type="button" class="mode" data-problem="p2">P2 N+1 queries</button>
+      <button type="button" class="mode" data-problem="p3">P3 Pool exhaustion</button>
+      <button type="button" class="mode" data-problem="p4">P4 Lock waits &amp; deadlocks</button>
+      <button type="button" class="mode" data-problem="p5">P5 Deep OFFSET</button>
+      <button type="button" class="mode" data-problem="p6">P6 Read/write split</button>
+    </div>
+
+    <section class="viz">
+      <section id="panelP1">
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Rows in table</span>
+            <span class="meter-num" id="rowCount">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Email index</span>
+            <span class="meter-num" id="indexState">OFF</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Last query</span>
+            <span class="meter-num" id="queryMs">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Scan type</span>
+            <span class="meter-num scan" id="scanType">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="statusNote">Seed 100k rows, then run the query to see a full table scan.</div>
+
+        <div class="actions">
+          <button type="button" class="go" id="btnSeed">1) Seed 100k rows</button>
+          <button type="button" class="go warn" id="btnQuery">2) Run query (EXPLAIN ANALYZE)</button>
+          <button type="button" class="go ok" id="btnAddIndex">3a) Add B-tree index</button>
+          <button type="button" class="go" id="btnDropIndex">3b) Drop index</button>
+          <button type="button" class="go subtle" id="btnReset">Reset</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>Postgres <code>EXPLAIN (ANALYZE, BUFFERS)</code></span>
+            <code class="sql-preview">SELECT … FROM m04_orders WHERE customer_email = 'vip-buyer@lab.test'</code>
+          </div>
+          <pre id="planOutput">Click "1) Seed 100k rows" then "2) Run query" to inspect the live query plan.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>How a B-tree index works (Seq Scan vs Index Scan)</summary>
+          <div class="diagram-grid">
+            <div class="diag-card bad">
+              <p class="diag-title">Without index · <span>Seq Scan</span></p>
+              <p class="diag-sub">Rows are unsorted in the table — Postgres checks every page.</p>
+              <div class="seq-flow">
+                <div class="box">Page 1<small>user-1..200</small></div>
+                <span class="arrow">→</span>
+                <div class="box">Page 2<small>user-201..400</small></div>
+                <span class="arrow">→</span>
+                <div class="box muted">… 1,000+ pages …</div>
+                <span class="arrow">→</span>
+                <div class="box hit">Page 1200<small>vip-buyer ✓</small></div>
+              </div>
+              <p class="diag-foot">Touches ~100,000 rows</p>
+            </div>
+
+            <div class="diag-card good">
+              <p class="diag-title">With B-tree index · <span>Index Scan</span></p>
+              <p class="diag-sub">Sorted tree of <code>customer_email</code> with pointers to table rows.</p>
+              <div class="btree-flow">
+                <div class="tree-level">
+                  <div class="box active">Root<small>a..m | <strong>n..z</strong></small></div>
+                </div>
+                <div class="tree-arrow">↓ “vip” is in n..z (skips a..m)</div>
+                <div class="tree-level">
+                  <div class="box muted">a..m<small>skipped</small></div>
+                  <div class="box active">Branch<small>n..u | <strong>v..z</strong></small></div>
+                </div>
+                <div class="tree-arrow">↓ “vip” is in v..z</div>
+                <div class="tree-level">
+                  <div class="box hit">Leaf (sorted)<small>vip-buyer@lab.test → (Page 240, Row 1)</small></div>
+                </div>
+                <div class="tree-arrow">↓ direct jump to main table (m04_orders)</div>
+                <div class="tree-level">
+                  <div class="box table-row">Page 240, Row 1<small>id=20000 · vip-buyer@lab.test · PAID</small></div>
+                </div>
+              </div>
+              <p class="diag-foot">~3 tree hops + direct page jump</p>
+            </div>
+          </div>
+        </details>
+
+        <details class="notes" open>
+          <summary>P1 notes — why indexes matter (and their tradeoff)</summary>
+          <ul>
+            <li><strong>Full table scan (Seq Scan):</strong> Like finding one name in a 100,000-line unalphabetized list — Postgres has to check every page of the table.</li>
+            <li><strong>B-tree index (Index Scan):</strong> Like an alphabetical phonebook — Postgres jumps straight to the matching rows in a few hops.</li>
+            <li><strong>Read the plan:</strong> Watch <code>Seq Scan</code> vs <code>Index Scan</code>, <code>Buffers: shared hit/read</code> (how many 8KB pages Postgres touched), and <code>Execution Time</code>.</li>
+            <li><strong>Tradeoff:</strong> Indexes speed up reads, but every <code>INSERT/UPDATE/DELETE</code> also has to update the index, and indexes use RAM/disk. Only index what your queries actually filter or sort by.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP2" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Order items</span>
+            <span class="meter-num" id="p2Items">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">SQL round-trips</span>
+            <span class="meter-num" id="p2SqlCount">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Total time</span>
+            <span class="meter-num" id="p2ElapsedMs">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Mode</span>
+            <span class="meter-num scan" id="p2Mode">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p2Note">Seed 50 orders with 3 items each, then compare N+1 (51 queries) vs Batch (2) vs JOIN (1).</div>
+
+        <div class="actions">
+          <button type="button" class="go" id="p2Seed">1) Seed 50 orders × 3 items</button>
+          <button type="button" class="go warn" id="p2RunN1">2a) Fetch N+1 (51 queries)</button>
+          <button type="button" class="go ok" id="p2RunBatch">2b) Fetch Batch IN (2 queries)</button>
+          <button type="button" class="go ok" id="p2RunJoin">2c) Fetch JOIN (1 query)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>SQL queries sent to Postgres</span>
+            <code class="sql-preview" id="p2Fetched">0 orders · 0 items</code>
+          </div>
+          <pre id="p2Trace">Click "1) Seed 50 orders × 3 items" then run 2a, 2b, and 2c to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>How an ORM (JPA / Hibernate) silently triggers N+1 with <code>fetch = LAZY</code></summary>
+          <div class="diagram-grid">
+            <div class="diag-card bad">
+              <p class="diag-title">Broken · <span>LAZY inside a loop = 51 queries</span></p>
+              <pre class="code-snip">@Entity class Order {
+  @OneToMany(mappedBy = "order", fetch = FetchType.LAZY)
+  List&lt;OrderItem&gt; items;
+}
+
+// 1 query: SELECT * FROM orders LIMIT 50
+List&lt;Order&gt; orders = orderRepo.findTop50();
+
+for (Order o : orders) {
+  // Triggers a NEW SQL query on every loop iteration!
+  // SELECT * FROM order_items WHERE order_id = ?  (×50)
+  o.getItems().size();
+}</pre>
+              <p class="diag-foot">Looks like 1 line of Java → actually 1 + 50 DB round-trips</p>
+            </div>
+
+            <div class="diag-card good">
+              <p class="diag-title">Fixed · <span>JOIN FETCH (1 query) or @BatchSize (2 queries)</span></p>
+              <pre class="code-snip">// Fix A — JOIN FETCH (1 query, like button 2c)
+@Query("SELECT DISTINCT o FROM Order o LEFT JOIN FETCH o.items")
+List&lt;Order&gt; findWithItems();
+
+// Fix B — Batch IN (2 queries, like button 2b)
+@BatchSize(size = 50)
+@OneToMany(mappedBy = "order", fetch = FetchType.LAZY)
+List&lt;OrderItem&gt; items;
+// Hibernate runs: WHERE order_id IN (1, 2, ..., 50)</pre>
+              <p class="diag-foot">Keep LAZY as default, fetch explicitly per use-case</p>
+            </div>
+          </div>
+        </details>
+
+        <details class="notes" open>
+          <summary>P2 notes — the N+1 trap (and JOIN vs Batch IN)</summary>
+          <ul>
+            <li><strong>What is N+1?</strong> 1 query fetches 50 orders, then a loop runs 50 more queries (one per order) to fetch items = <strong>51 round-trips</strong>. Even if each query takes 0.5 ms, network + parsing × 51 adds up fast (and explodes under load).</li>
+            <li><strong>Where it hides:</strong> ORMs like Hibernate/JPA with <code>@OneToMany(fetch = LAZY)</code> trigger this silently whenever you loop over a list and touch a child collection.</li>
+            <li><strong>Batch <code>IN (...)</code> (2 queries):</strong> Fetch orders, collect all IDs, fetch all items in one <code>WHERE order_id = ANY(?)</code>. Clean, avoids duplicating parent columns.</li>
+            <li><strong><code>LEFT JOIN</code> (1 query):</strong> One round-trip, great when child rows per parent are small. Watch out for huge cartesian products if you join multiple 1-to-many tables at once.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP3" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Pool max</span>
+            <span class="meter-num" id="p3PoolMax">4</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Succeeded</span>
+            <span class="meter-num" id="p3Succeeded">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Timed out</span>
+            <span class="meter-num" id="p3TimedOut">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Fast SELECT 1 avg</span>
+            <span class="meter-num" id="p3FastMs">—<small>ms</small></span>
+          </div>
+        </div>
+
+        <div class="path" id="p3Note">Mini HikariCP pool has only 4 connections (timeout 1500ms). Run BAD vs GOOD to see fast queries starve or fly.</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p3RunBad">1) Run BAD (slow work inside DB TX)</button>
+          <button type="button" class="go ok" id="p3RunGood">2) Run GOOD (slow work outside DB TX)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>6 concurrent requests (4 slow + 2 fast) → 4-connection HikariCP pool</span>
+            <code class="sql-preview" id="p3Mode">—</code>
+          </div>
+          <pre id="p3Log">Click "1) Run BAD" to see 4 slow queries starve 2 fast SELECT 1 requests, then "2) Run GOOD" to fix it.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P3 notes — why connection pools exhaust (and why "just raise maxPoolSize" fails)</summary>
+          <ul>
+            <li><strong>What is a connection pool?</strong> Like 4 checkout lanes at a store (HikariCP). If 4 slow shoppers sit at the register waiting on a phone call, even a customer buying 1 bottle of water (<code>SELECT 1</code>) times out in line.</li>
+            <li><strong>Most common bug:</strong> Putting an external HTTP call (payment gateway, email, S3) or heavy computation <em>inside</em> <code>@Transactional</code>. The DB connection sits idle-in-transaction the whole time.</li>
+            <li><strong>The real fix:</strong> Keep transactions short — do HTTP/slow work <em>outside</em> the DB connection, then borrow a connection only for the quick SQL read/write.</li>
+            <li><strong>Why not set <code>maxPoolSize = 500</code>?</strong> Each Postgres connection uses RAM and CPU context-switching; too many active connections actually make Postgres <em>slower</em>. Small pools (often 10–20 per app node) + short transactions win.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP4" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Scenario</span>
+            <span class="meter-num scan" id="p4Mode">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Wait / total</span>
+            <span class="meter-num" id="p4WaitMs">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">TX A</span>
+            <span class="meter-num scan" id="p4TxA">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">TX B</span>
+            <span class="meter-num scan" id="p4TxB">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p4Note">Run Lock Wait, Lock Timeout, Deadlock, and Ordered Locks to see how Postgres handles row contention.</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p4LockWait">1a) Lock wait (TX B freezes ~1.8s)</button>
+          <button type="button" class="go ok" id="p4LockTimeout">1b) Fail fast (lock_timeout = 400ms)</button>
+          <button type="button" class="go warn" id="p4Deadlock">2a) Deadlock (1→2 vs 2→1)</button>
+          <button type="button" class="go ok" id="p4Ordered">2b) Ordered locks (both 1→2)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>Two concurrent transactions on <code>m04_orders</code> (rows #1 &amp; #2)</span>
+            <code class="sql-preview">SELECT … FOR UPDATE</code>
+          </div>
+          <pre id="p4Log">Pick a scenario above to watch TX A and TX B compete for row locks in real Postgres.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P4 notes — lock waits, fail-fast timeouts, and deadlocks</summary>
+          <ul>
+            <li><strong>Lock wait:</strong> When TX A updates or <code>SELECT … FOR UPDATE</code>s row #1, TX B must wait until TX A commits or rolls back. If TX A is slow, writers pile up and exhaust the connection pool (P3!).</li>
+            <li><strong><code>SET LOCAL lock_timeout = '400ms'</code>:</strong> Instead of hanging forever, fail fast and let the caller retry or return a clean 503.</li>
+            <li><strong>Deadlock (SQLState <code>40P01</code>):</strong> TX A holds row #1 and wants row #2; TX B holds row #2 and wants row #1. Neither can move — Postgres detects the cycle and kills one transaction.</li>
+            <li><strong>How to prevent deadlocks:</strong> Always lock multiple rows in a <strong>consistent order</strong> (e.g., sorted by ascending <code>id</code>: always 1 → 2).</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP5" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Rows in table</span>
+            <span class="meter-num" id="p5Rows">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Mode</span>
+            <span class="meter-num scan" id="p5Mode">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Query time</span>
+            <span class="meter-num" id="p5Ms">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Page depth</span>
+            <span class="meter-num">80,000</span>
+          </div>
+        </div>
+
+        <div class="path" id="p5Note">With 100k rows, compare OFFSET 80000 (walks &amp; discards 80k rows) vs Keyset WHERE id &gt; 80000 (jumps straight there).</div>
+
+        <div class="actions">
+          <button type="button" class="go" id="p5Seed">1) Seed 100k rows (if empty)</button>
+          <button type="button" class="go warn" id="p5Offset">2a) Deep OFFSET (LIMIT 20 OFFSET 80000)</button>
+          <button type="button" class="go ok" id="p5Keyset">2b) Keyset / Cursor (WHERE id &gt; 80000 LIMIT 20)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>Postgres <code>EXPLAIN (ANALYZE, BUFFERS)</code></span>
+            <code class="sql-preview">OFFSET 80000 vs WHERE id &gt; 80000</code>
+          </div>
+          <pre id="p5Plan">Run 2a (Deep OFFSET) then 2b (Keyset) to compare Buffers and Execution Time.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P5 notes — why OFFSET slows down as you scroll deeper</summary>
+          <ul>
+            <li><strong>Deep <code>OFFSET</code>:</strong> Like flipping through 80,000 pages of a book just to read page 80,001. Postgres still fetches and discards 80,000 rows on every request.</li>
+            <li><strong>Keyset (cursor) pagination:</strong> Remember the last <code>id</code> you saw (<code>WHERE id &gt; 80000 ORDER BY id LIMIT 20</code>). Postgres uses the B-tree index to jump straight there — page 1 and page 4,000 take the <strong>same</strong> time!</li>
+            <li><strong>Tradeoff:</strong> Keyset can’t jump directly to “page 47” without knowing the cursor; great for infinite scroll, feeds, and APIs (<code>next_cursor</code>).</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP6" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Primary value</span>
+            <span class="meter-num" id="p6Primary">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Replica value</span>
+            <span class="meter-num" id="p6Replica">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Last read source</span>
+            <span class="meter-num scan" id="p6Source">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Last read result</span>
+            <span class="meter-num scan" id="p6Result">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p6Note">Write to Primary, then immediately Read from Replica (stale!) vs Read-Your-Own-Writes (fresh!).</div>
+
+        <div class="actions">
+          <button type="button" class="go" id="p6Write">1) Write +100 to Primary (2s replica lag)</button>
+          <button type="button" class="go warn" id="p6ReadReplica">2a) Read Replica (stale within 2s)</button>
+          <button type="button" class="go ok" id="p6ReadRyw">2b) Read-Your-Own-Writes (smart route)</button>
+          <button type="button" class="go" id="p6ReadPrimary">2c) Read Primary (always fresh)</button>
+          <button type="button" class="go subtle" id="p6Refresh">Refresh status</button>
+        </div>
+
+        <details class="notes" open>
+          <summary>P6 notes — read replicas, replication lag, and Read-Your-Own-Writes</summary>
+          <ul>
+            <li><strong>Why add a read replica?</strong> Heavy reporting/read traffic on the primary DB competes with live checkout writes. Sending reads to a replica offloads the primary.</li>
+            <li><strong>The catch (replication lag):</strong> Copies to the replica are asynchronous (milliseconds to seconds behind). If a user updates their order and immediately reloads from the replica, they see their <strong>old</strong> data!</li>
+            <li><strong>Read-Your-Own-Writes (RYW):</strong> After a user writes, route <em>that user’s</em> reads to the <strong>Primary</strong> for a short window (e.g. 2–5 seconds). Once the replica catches up, route back to the <strong>Replica</strong>.</li>
+          </ul>
+        </details>
+      </section>
+    </section>
+
+    <p class="note">
+      Docs: <code>modules/04-db-under-load/README.md</code>
+    </p>
+  </main>
+
+  <script src="lab.js"></script>
+</body>
+</html>

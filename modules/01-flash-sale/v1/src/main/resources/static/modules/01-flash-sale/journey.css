@@ -1,0 +1,145 @@
+.journey .lede a {
+  color: var(--accent);
+}
+
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid rgba(154, 171, 189, 0.25);
+}
+
+.jump a {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.jump a:hover {
+  color: var(--accent);
+}
+
+.block {
+  margin: 0 0 2.25rem;
+  padding: 1.25rem 1.35rem;
+  background: rgba(26, 35, 50, 0.85);
+  border: 1px solid rgba(154, 171, 189, 0.2);
+  border-radius: 12px;
+}
+
+.block h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.block h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+  color: var(--accent);
+}
+
+.block-lead {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.journey table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.journey th,
+.journey td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid rgba(154, 171, 189, 0.18);
+  line-height: 1.45;
+}
+
+.journey th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.journey tr.highlight td {
+  background: rgba(61, 214, 198, 0.08);
+}
+
+.tag {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  background: rgba(43, 108, 176, 0.35);
+  color: #b6d4f5;
+}
+
+.tag.v1 { background: rgba(224, 122, 95, 0.35); color: #ffc9b8; }
+.tag.v15 { background: rgba(61, 90, 128, 0.5); color: #c5d4e8; }
+.tag.v2 { background: rgba(129, 178, 154, 0.35); color: #c8e6d4; }
+
+.bullets {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.bullets li {
+  margin: 0.35rem 0;
+}
+
+.bullets a {
+  color: var(--accent);
+}
+
+.code {
+  display: block;
+  margin: 0.75rem 0;
+  padding: 0.85rem 1rem;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  color: var(--text);
+}
+
+.aside {
+  margin: 1rem 0 0;
+  padding: 0.65rem 0.85rem;
+  border-left: 3px solid var(--accent);
+  background: rgba(61, 214, 198, 0.08);
+  color: var(--text);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.aside a {
+  color: var(--accent);
+}
+
+.journey footer {
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.journey footer code {
+  font-size: 0.85em;
+}

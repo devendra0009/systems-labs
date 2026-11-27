@@ -1,0 +1,196 @@
+# Systems Lab infra — Module 01 (Redis gate + Kafka outbox bus)
+# App: .\dev.ps1 app-local  |  HA: .\dev.ps1 up-ha
+
+services:
+  # KRaft (no ZooKeeper). Host/IDE → localhost:9092 ; Docker apps → kafka:9093
+  kafka:
+    image: apache/kafka:3.8.1
+    container_name: systems-lab-kafka
+    hostname: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: CONTROLLER://:29093,HOST://0.0.0.0:9092,DOCKER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,DOCKER://kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,HOST:PLAINTEXT,DOCKER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:29093
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 || exit 1",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 25s
+
+  redis:
+    image: redis:7-alpine
+    container_name: systems-lab-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: systems-lab-postgres
+    environment:
+      POSTGRES_USER: flashsale
+      POSTGRES_PASSWORD: flashsale
+      POSTGRES_DB: flashsale
+    ports:
+      # Host 5433 avoids clashing with a local Windows Postgres on 5432
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flashsale -d flashsale"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: systems-lab-prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: systems-lab-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_DEFAULT_THEME: light
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: systems-lab-cadvisor
+    privileged: true
+    ports:
+      - "8081:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+
+  # Optional single app: `docker compose --profile app up`
+  flashsale-app:
+    profiles: ["app"]
+    build:
+      context: ../modules/01-flash-sale/v1
+      dockerfile: Dockerfile
+    container_name: systems-lab-flashsale-v1
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/flashsale
+      SPRING_DATASOURCE_USERNAME: flashsale
+      SPRING_DATASOURCE_PASSWORD: flashsale
+      FLASHSALE_INITIAL_STOCK: "100"
+      FLASHSALE_RESERVATION_TTL_SECONDS: "30"
+      FLASHSALE_RACE_WIDEN_MS: "0"
+      FLASHSALE_INSTANCE_ID: "app-single"
+      SERVER_PORT: "8088"
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+    ports:
+      - "8088:8088"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  # HA lab: `docker compose --profile ha up`  (stop app-local first — port 8088)
+  flashsale-a:
+    profiles: ["ha"]
+    build:
+      context: ../modules/01-flash-sale/v1
+      dockerfile: Dockerfile
+    container_name: systems-lab-flashsale-a
+    environment: &flashsale_env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/flashsale
+      SPRING_DATASOURCE_USERNAME: flashsale
+      SPRING_DATASOURCE_PASSWORD: flashsale
+      FLASHSALE_INITIAL_STOCK: "100"
+      FLASHSALE_RESERVATION_TTL_SECONDS: "30"
+      FLASHSALE_RACE_WIDEN_MS: "0"
+      SERVER_PORT: "8088"
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+      FLASHSALE_INSTANCE_ID: "node-a"
+      # HA outbox lab: naive = double-publish bug; skip-locked | shedlock = fixes
+      FLASHSALE_OUTBOX_PUBLISHER_MODE: ${FLASHSALE_OUTBOX_PUBLISHER_MODE:-naive}
+      FLASHSALE_OUTBOX_RACE_WIDEN_MS: ${FLASHSALE_OUTBOX_RACE_WIDEN_MS:-150}
+    expose:
+      - "8088"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  flashsale-b:
+    profiles: ["ha"]
+    build:
+      context: ../modules/01-flash-sale/v1
+      dockerfile: Dockerfile
+    container_name: systems-lab-flashsale-b
+    environment:
+      <<: *flashsale_env
+      FLASHSALE_INSTANCE_ID: "node-b"
+    expose:
+      - "8088"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  nginx:
+    profiles: ["ha"] # these means we are putting these containers into one group called "ha" profile, if we do ha up so it'll turn up all containers in same group "ha"
+    image: nginx:1.27-alpine
+    container_name: systems-lab-nginx
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - flashsale-a
+      - flashsale-b
+
+volumes:
+  postgres_data:

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Module 01 · Journey map</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="journey.css" />
+</head>
+<body>
+  <main class="wrap journey">
+    <p class="nav-back">
+      <a href="/">← Systems Lab</a>
+      ·
+      <a href="index.html">Flash Sale Lab</a>
+    </p>
+
+    <header>
+      <p class="eyebrow">Module 01 · what you covered</p>
+      <h1>Journey map</h1>
+      <p class="lede">
+        Problem statements you hit, what broke, and the solutions you derived.
+        Live stock labs: <a href="index.html">Compare all</a>.
+        Full cheat sheet also lives in <code>modules/01-flash-sale/JOURNEY.md</code>.
+      </p>
+    </header>
+
+    <nav class="jump" aria-label="Sections">
+      <a href="#stock">Stock spiral</a>
+      <a href="#ha">HA</a>
+      <a href="#redis">Redis gate</a>
+      <a href="#outbox">Outbox → Kafka</a>
+      <a href="#bridge">→ Module 02 / 03</a>
+    </nav>
+
+    <section id="stock" class="block">
+      <h2>1) Stock spiral — don’t oversell</h2>
+      <p class="block-lead">
+        <strong>Big problem:</strong> many buyers, limited stock. Must not oversell under concurrency.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Step</th>
+              <th>Problem / what breaks</th>
+              <th>Solution you used</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="tag v1">v1</span></td>
+              <td>Naive read → modify → write races → oversell / negative stock</td>
+              <td>Baseline (intentionally broken) to <em>see</em> the bug</td>
+            </tr>
+            <tr>
+              <td><span class="tag v15">v1.5</span></td>
+              <td>JVM <code>synchronized</code> works on one process; fails under multi-node</td>
+              <td>Teaching step only — lock is per JVM, not shared</td>
+            </tr>
+            <tr>
+              <td><span class="tag v2">v2</span></td>
+              <td>Need correct stock under races</td>
+              <td><code>SELECT FOR UPDATE</code> — shared DB lock (watch pool pressure)</td>
+            </tr>
+            <tr>
+              <td><span class="tag">v3</span></td>
+              <td>Same correctness, less lock holding?</td>
+              <td>Optimistic version + retry</td>
+            </tr>
+            <tr>
+              <td><span class="tag">v4</span></td>
+              <td>Want one-shot DB gate</td>
+              <td>Atomic <code>UPDATE … WHERE stock &gt; 0</code></td>
+            </tr>
+            <tr>
+              <td><span class="tag">v4.5</span></td>
+              <td>DB alone too slow as a gate under stampede</td>
+              <td>Redis <code>DECR</code> + undo if &lt; 0; Postgres = truth</td>
+            </tr>
+            <tr>
+              <td><span class="tag">v5</span></td>
+              <td>Multi-step Redis check must be atomic / one RTT</td>
+              <td>Redis Lua check + DECR</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="ha" class="block">
+      <h2>2) HA — two nodes + nginx</h2>
+      <p class="block-lead">
+        Not a new stock algorithm — <strong>proves</strong> v1.5 fails across JVMs while v2–v5 stay correct.
+      </p>
+      <ul class="bullets">
+        <li>Run: <code>.\dev.ps1 up-ha</code> (stop app-local first if it owns :8088)</li>
+        <li>UI shows which JVM answered: <code>node-a</code> / <code>node-b</code></li>
+        <li>Lesson: process-local locks ≠ distributed safety</li>
+      </ul>
+    </section>
+
+    <section id="redis" class="block">
+      <h2>3) Redis gate edge cases</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Edge case</th>
+              <th>What happens</th>
+              <th>What you derived</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Crash after DECR, before DB</td>
+              <td>Redis ahead of Postgres</td>
+              <td><strong>Reconcile</strong>: set Redis := DB (Postgres is source of truth)</td>
+            </tr>
+            <tr>
+              <td>Reconcile off</td>
+              <td>Gate can lie (oversell / undersell behavior)</td>
+              <td>Keep reconcile on in labs that use the Redis gate</td>
+            </tr>
+            <tr>
+              <td>Lua vs plain DECR</td>
+              <td>Same job for simple counter</td>
+              <td>Lua shines when many ifs must be one atomic Redis step</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="outbox" class="block">
+      <h2>4) Outbox → Kafka (this is the P6 cousin)</h2>
+      <p class="block-lead">
+        <strong>Problem:</strong> notify other systems without coupling the HTTP path to Kafka,
+        and without losing events. Runbook: <code>modules/01-flash-sale/KAFKA-OUTBOX.md</code>.
+      </p>
+
+      <h3>Flow you built</h3>
+      <pre class="code">Reserve/Confirm TX → INSERT outbox (published_at NULL)
+OutboxPublisherJob  → Kafka topic flashsale.events → published_at = now()
+LabEventConsumer    → activity KAFKA_CONSUME</pre>
+
+      <h3>Cases &amp; solutions</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Problem statement</th>
+              <th>What breaks</th>
+              <th>Solution you derived</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Dual-write (DB then Kafka)</td>
+              <td>Crash between → lost event</td>
+              <td><strong>Transactional outbox</strong> in same TX as business write</td>
+            </tr>
+            <tr>
+              <td>Kafka down</td>
+              <td>Reserve still OK; outbox piles up</td>
+              <td>Poller retries when Kafka returns</td>
+            </tr>
+            <tr class="highlight">
+              <td><strong>Multi-node double-publish</strong></td>
+              <td>Both JVMs SELECT same row → <strong>two Kafka records</strong> (same outboxId) → consume twice</td>
+              <td>
+                Modes on <code>FLASHSALE_OUTBOX_PUBLISHER_MODE</code>:<br />
+                <code>naive</code> = show the bug<br />
+                <code>skip-locked</code> = claim row (<code>FOR UPDATE SKIP LOCKED</code>)<br />
+                <code>shedlock</code> = only one node runs the job
+              </td>
+            </tr>
+            <tr>
+              <td>Big backlog after outage</td>
+              <td>Load 10k rows → OOM / stampede</td>
+              <td>Batch <code>LIMIT 50</code> per tick — drain gradually</td>
+            </tr>
+            <tr>
+              <td>Same consumer group</td>
+              <td>Confusion about “who got the message”</td>
+              <td>Each <em>record</em> handled once; duplicates = <em>two records</em>, not two consumers on one</td>
+            </tr>
+            <tr>
+              <td>Duplicates still slip through</td>
+              <td>Side effects twice</td>
+              <td>Safety net: <strong>idempotent consumer</strong> (Module 03 P4) — dedupe by outboxId</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>How to re-see the double-publish bug</h3>
+      <pre class="code">$env:FLASHSALE_OUTBOX_PUBLISHER_MODE = "naive"
+$env:FLASHSALE_OUTBOX_RACE_WIDEN_MS = "150"
+.\dev.ps1 up-ha
+# Reserve once → check both node logs for same outboxId
+
+# Fix:
+$env:FLASHSALE_OUTBOX_PUBLISHER_MODE = "skip-locked"   # or shedlock
+.\dev.ps1 up-ha</pre>
+
+      <p class="aside">
+        Module 03 <strong>P6</strong> is the same race in a clickable lab
+        (<a href="/modules/03-kafka-pipeline/index.html">Kafka pipeline → P6</a>).
+      </p>
+    </section>
+
+    <section id="bridge" class="block">
+      <h2>5) Bridge to later modules</h2>
+      <ul class="bullets">
+        <li>
+          <strong>Module 02</strong> — Redis as <em>data cache</em> (not stock gate):
+          hot read, invalidate, stampede, fill race, warmup, multi-node maps
+          → <a href="/modules/02-redis-caching/index.html">Cache lab</a>
+        </li>
+        <li>
+          <strong>Module 03</strong> — pipeline spiral on top of outbox ideas:
+          async off request, outbox, lag, idempotent, DLQ, multi-node publish
+          → <a href="/modules/03-kafka-pipeline/index.html">Pipeline lab</a>
+        </li>
+      </ul>
+    </section>
+
+    <footer>
+      <p>
+        Source of truth for this map:
+        <code>JOURNEY.md</code> + <code>KAFKA-OUTBOX.md</code> under
+        <code>modules/01-flash-sale/</code>
+      </p>
+    </footer>
+  </main>
+</body>
+</html>

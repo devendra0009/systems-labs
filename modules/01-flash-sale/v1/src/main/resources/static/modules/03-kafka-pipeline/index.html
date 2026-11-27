@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Module 03 · Kafka pipeline</title>
+  <link rel="stylesheet" href="/portal.css" />
+  <link rel="stylesheet" href="lab.css" />
+</head>
+<body>
+  <main class="portal lab">
+    <p class="nav-back"><a href="/">← Systems Lab</a></p>
+
+    <p class="eyebrow">Module 03 · Kafka pipeline</p>
+    <h1 class="brand" id="title">P1 · <span>Async off the request</span></h1>
+    <p class="tagline" id="tagline">
+      A slow partner shouldn’t hold the HTTP request open.
+      Sync waits; async publishes to Kafka and returns.
+    </p>
+
+    <div class="mode-row" role="tablist" aria-label="Problem">
+      <button type="button" class="mode active" data-problem="p1">P1 Async off request</button>
+      <button type="button" class="mode" data-problem="p2">P2 Outbox</button>
+      <button type="button" class="mode" data-problem="p3">P3 Lag</button>
+      <button type="button" class="mode" data-problem="p4">P4 Idempotent</button>
+      <button type="button" class="mode" data-problem="p5">P5 Poison / DLQ</button>
+      <button type="button" class="mode" data-problem="p6">P6 Multi-node publish</button>
+    </div>
+
+    <section class="viz">
+      <div class="meters">
+        <div class="meter">
+          <span class="meter-label">Last HTTP</span>
+          <span class="meter-num" id="httpMs">—<small>ms</small></span>
+        </div>
+        <div class="meter">
+          <span class="meter-label">Published</span>
+          <span class="meter-num" id="asyncPub">0</span>
+        </div>
+        <div class="meter">
+          <span class="meter-label">Completed</span>
+          <span class="meter-num" id="asyncDone">0</span>
+        </div>
+        <div class="meter">
+          <span class="meter-label">Lag ≈</span>
+          <span class="meter-num" id="lagApprox">0</span>
+        </div>
+      </div>
+
+      <div class="path" id="pathHint">Path: pick a problem action</div>
+
+      <article class="product" id="jobCard">
+        <p class="mod-id">status</p>
+        <h2 id="jobId">—</h2>
+        <p class="price" id="jobMode">—</p>
+        <p class="source">
+          Topic <code id="topic">m03.pipeline</code>
+          · paused <code id="pausedFlag">no</code>
+          · delay <code id="delayMs">800</code>ms
+        </p>
+      </article>
+    </section>
+
+    <section id="panelP1">
+      <div class="actions">
+        <button type="button" class="go warn" id="runSync">Run SYNC (wait on HTTP)</button>
+        <button type="button" class="go" id="runAsync">Run ASYNC (Kafka + return)</button>
+        <button type="button" class="go" id="runAsync3">Fire 3 async</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-reset="p1">Reset</button>
+        <button type="button" class="go ghost" data-notes="p1">How it works (notes)</button>
+      </div>
+      <p class="teach">
+        <strong>P1:</strong> Sync → HTTP ≈ partner delay. Async → HTTP ≪ delay; Effects catch up later.
+        Crash after naive publish can lose the job → <strong>P2</strong>.
+      </p>
+    </section>
+
+    <section id="panelP2" hidden>
+      <div class="compare p2-board">
+        <article class="product truth">
+          <p class="mod-id">Orders in DB</p>
+          <p class="price" id="orderCount">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Outbox unpublished</p>
+          <p class="price" id="outboxPending">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Dual-write lost</p>
+          <p class="price" id="dualLost">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Outbox published</p>
+          <p class="price" id="outboxPub">0</p>
+        </article>
+      </div>
+      <div class="actions">
+        <button type="button" class="go warn" id="dualCrash">1) Dual-write + crash (lost event)</button>
+        <button type="button" class="go" id="saveOutbox">2) Save with outbox (safe)</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-reset="p2">Reset</button>
+        <button type="button" class="go ghost" data-notes="p2">How it works (notes)</button>
+      </div>
+      <p class="teach">
+        <strong>P2:</strong> Dual-write crash → order in DB, <em>no</em> Kafka, no Effect (lost).
+        Outbox → order + outbox in one TX; publisher relays; Effect appears. Watch the orders table below.
+      </p>
+      <div class="orders-wrap">
+        <h2 class="spiral-title">Recent orders</h2>
+        <ul id="orderList" class="effect-list">
+          <li class="empty">No orders yet</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="panelP3" hidden>
+      <div class="actions">
+        <button type="button" class="go" id="p3Slow">1) Set delay 400ms</button>
+        <button type="button" class="go warn" id="p3Pause">2) Pause consumer</button>
+        <button type="button" class="go warn" id="p3Burst">3) Burst 15</button>
+        <button type="button" class="go" id="p3Resume">4) Resume</button>
+        <button type="button" class="go" id="p3Fast">Fast drain (delay 50ms)</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-reset="p3">Reset</button>
+        <button type="button" class="go ghost" data-notes="p3">How it works (notes)</button>
+      </div>
+      <p class="teach">
+        <strong>P3:</strong> Producer faster than consumer → <em>lag</em> grows.
+        Pause + burst → lag sticks. Resume → drains. Backpressure = don’t pretend the backlog is fine.
+      </p>
+    </section>
+
+    <section id="panelP4" hidden>
+      <div class="compare p2-board">
+        <article class="product truth">
+          <p class="mod-id">Last job</p>
+          <p class="price" id="p4JobId" style="font-size:1rem">—</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Side effects for job</p>
+          <p class="price" id="p4Effects">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Idempotent skips</p>
+          <p class="price" id="p4Skips">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Processed keys</p>
+          <p class="price" id="p4Processed">0</p>
+        </article>
+      </div>
+      <div class="actions">
+        <button type="button" class="go" id="p4Publish">1) Publish once</button>
+        <button type="button" class="go warn" id="p4RedeliverNaive">2a) Redeliver — naive</button>
+        <button type="button" class="go" id="p4RedeliverProtect">2b) Redeliver — idempotent</button>
+        <button type="button" class="go ghost" id="p4IdemOn">Kafka idempotent ON</button>
+        <button type="button" class="go ghost" id="p4IdemOff">Kafka idempotent OFF</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-reset="p4">Reset</button>
+        <button type="button" class="go ghost" data-notes="p4">How it works (notes)</button>
+      </div>
+      <p class="teach">
+        <strong>P4:</strong> Kafka is <em>at-least-once</em> — the same event can arrive twice.
+        Naive redelivery → two Effects. Idempotent → claim <code>event_id</code> in
+        <code>m03_processed</code> → second delivery skipped.
+      </p>
+    </section>
+
+    <section id="panelP5" hidden>
+      <div class="compare p2-board">
+        <article class="product truth">
+          <p class="mod-id">Poison seen</p>
+          <p class="price" id="p5Poison">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Stuck retries</p>
+          <p class="price" id="p5Stuck">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">DLQ count</p>
+          <p class="price" id="p5DlqCount">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">DLQ enabled</p>
+          <p class="price" id="p5DlqOn" style="font-size:1rem">no</p>
+        </article>
+      </div>
+      <div class="actions">
+        <button type="button" class="go warn" id="p5RunStuck">1) Run STUCK (no DLQ)</button>
+        <button type="button" class="go" id="p5RunDlq">2) Run with DLQ</button>
+        <button type="button" class="go ghost" id="p5DlqOnBtn">DLQ ON</button>
+        <button type="button" class="go ghost" id="p5DlqOffBtn">DLQ OFF</button>
+        <button type="button" class="go ghost" id="p5PubGood">Publish good (Kafka)</button>
+        <button type="button" class="go ghost" id="p5PubPoison">Publish poison (Kafka)</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-reset="p5">Reset</button>
+        <button type="button" class="go ghost" data-notes="p5">How it works (notes)</button>
+      </div>
+      <p class="teach">
+        <strong>P5:</strong> One bad message that throws forever sticks the partition — good work behind it waits.
+        <em>DLQ</em> = park the poison elsewhere and keep consuming. Prefer the Stuck / DLQ scenario buttons first.
+      </p>
+      <div class="orders-wrap">
+        <h2 class="spiral-title">DLQ entries</h2>
+        <ul id="dlqList" class="effect-list">
+          <li class="empty">DLQ empty</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="panelP6" hidden>
+      <div class="compare p2-board">
+        <article class="product truth">
+          <p class="mod-id">Kafka sends (race)</p>
+          <p class="price" id="p6Sends">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Claims won / skipped</p>
+          <p class="price" id="p6Claims" style="font-size:1rem">0 / 0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Side effects for job</p>
+          <p class="price" id="p6Effects">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Relay paused</p>
+          <p class="price" id="p6Paused" style="font-size:1rem">no</p>
+        </article>
+      </div>
+      <div class="actions">
+        <button type="button" class="go" id="p6Seed">1) Seed outbox row</button>
+        <button type="button" class="go warn" id="p6RaceNaive">2a) Race NAIVE (2 nodes)</button>
+        <button type="button" class="go" id="p6RaceClaim">2b) Race CLAIM (SKIP LOCKED)</button>
+        <button type="button" class="go" id="p6RaceIdem">2c) Naive + idempotent net</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-reset="p6">Reset</button>
+        <button type="button" class="go ghost" data-notes="p6">How it works (notes)</button>
+      </div>
+      <p class="teach">
+        <strong>P6:</strong> Two app nodes both relay the same outbox row → two Kafka records → two Effects.
+        <em>Claim</em> (SKIP LOCKED) so only one node publishes. Idempotent consumer is the safety net if duplicates slip through.
+      </p>
+    </section>
+
+    <section class="effects">
+      <h2 class="spiral-title">Effects (partner work finished)</h2>
+      <ul id="effectList" class="effect-list">
+        <li class="empty">No effects yet</li>
+      </ul>
+    </section>
+
+    <p class="note">
+      Knobs: <code>pipeline-lab-downstream-delay-ms</code>, <code>pipeline-outbox-fixed-delay-ms</code>
+      · README: <code>modules/03-kafka-pipeline/README.md</code>
+    </p>
+  </main>
+
+  <div class="modal" id="notesModal" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card" role="dialog" aria-labelledby="notesTitle">
+      <header class="modal-head">
+        <h2 id="notesTitle">Notes</h2>
+        <button type="button" class="modal-x" data-close-modal aria-label="Close">×</button>
+      </header>
+      <div class="modal-body" id="notesBody"></div>
+    </div>
+  </div>
+
+  <script src="lab.js"></script>
+</body>
+</html>
