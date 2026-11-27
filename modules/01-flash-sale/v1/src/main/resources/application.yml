@@ -1,14 +1,20 @@
 server:
-  # 8080 is often taken by Jenkins on this machine — use 8088 for the lab app
-  port: 8088
+  # Render injects PORT; local/Docker uses SERVER_PORT or defaults to 8088
+  port: ${PORT:${SERVER_PORT:8088}}
 
 spring:
+  config:
+    # Loads local .env automatically if present; ignored in cloud (Render/etc.)
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:modules/01-flash-sale/v1/.env[.properties]
   application:
     name: flashsale-v1
   data:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
       timeout: 2s
   kafka:
     # Host/IDE → localhost:9092 ; containers → kafka:9093
@@ -24,9 +30,9 @@ spring:
   datasource:
     # Use 5433 on the host (Docker maps 5433 -> container 5432).
     # A local Windows Postgres often already owns 5432.
-    url: jdbc:postgresql://localhost:5433/flashsale
-    username: flashsale
-    password: flashsale
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/flashsale}
+    username: ${SPRING_DATASOURCE_USERNAME:flashsale}
+    password: ${SPRING_DATASOURCE_PASSWORD:flashsale}
     hikari:
       maximum-pool-size: 10
       pool-name: flashsale-hikari
