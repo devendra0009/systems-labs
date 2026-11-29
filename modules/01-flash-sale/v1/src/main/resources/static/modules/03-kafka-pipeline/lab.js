@@ -39,6 +39,7 @@ const els = {
   p6Claims: document.getElementById("p6Claims"),
   p6Effects: document.getElementById("p6Effects"),
   p6Paused: document.getElementById("p6Paused"),
+  panelP78: document.getElementById("panelP78"),
 };
 
 function bump(el, value) {
@@ -187,6 +188,9 @@ function statusPath() {
 }
 
 async function status() {
+  if (problem === "p7" || problem === "p8") {
+    return loadP78();
+  }
   const res = await fetch(`/api/m03${statusPath()}`);
   paintBody(await res.json());
 }
@@ -230,6 +234,10 @@ function showProblem(p) {
   els.panelP4.hidden = p !== "p4";
   els.panelP5.hidden = p !== "p5";
   els.panelP6.hidden = p !== "p6";
+  els.panelP78.hidden = p !== "p7" && p !== "p8";
+  document.getElementById("p7Buttons").hidden = p !== "p7";
+  document.getElementById("p8Buttons").hidden = p !== "p8";
+  p78.matrixWrap.hidden = p !== "p8" || p78.matrixRows.innerHTML === "";
 
   if (p === "p1") {
     els.title.innerHTML = `P1 · <span>Async off the request</span>`;
@@ -251,12 +259,24 @@ function showProblem(p) {
     els.title.innerHTML = `P5 · <span>Poison / DLQ</span>`;
     els.tagline.textContent =
       "A bad payload that throws forever sticks the partition. DLQ parks the poison so good messages keep flowing.";
+  } else if (p === "p7") {
+    els.title.innerHTML = `P7 · <span>Crash after charging, before commit</span>`;
+    els.tagline.textContent =
+      "The payment went through, then the process died before saving its bookmark. Kafka resends the message. Without a safety check, the customer pays twice.";
+  } else if (p === "p8") {
+    els.title.innerHTML = `P8 · <span>Which step goes first?</span>`;
+    els.tagline.textContent =
+      "Commit the bookmark before the work and a crash loses the payment. Do the work before the bookmark and a crash repeats it. Pick your failure, then fix it.";
   } else {
     els.title.innerHTML = `P6 · <span>Multi-node publish race</span>`;
     els.tagline.textContent =
       "Two nodes relay the same outbox row → duplicate Kafka records. Claim with SKIP LOCKED; idempotent consumer is the safety net.";
   }
-  status();
+  if (p === "p7" || p === "p8") {
+    loadP78();
+  } else {
+    status();
+  }
 }
 
 document.querySelectorAll("[data-problem]").forEach((btn) => {
@@ -327,6 +347,87 @@ document.querySelectorAll("[data-reset]").forEach((btn) => {
   btn.addEventListener("click", () => call(`/${btn.dataset.reset}/reset`));
 });
 
+// ---------- P7 / P8: crash timing and offset commits ----------
+
+const p78 = {
+  charges: document.getElementById("p78Charges"),
+  msg: document.getElementById("p78Msg"),
+  committed: document.getElementById("p78Committed"),
+  outcome: document.getElementById("p78Outcome"),
+  lesson: document.getElementById("p78Lesson"),
+  trace: document.getElementById("p78Trace"),
+  matrixWrap: document.getElementById("p8MatrixWrap"),
+  matrixRows: document.getElementById("p8MatrixRows"),
+};
+
+function paintMatrix(rows) {
+  p78.matrixRows.innerHTML = rows
+    .map(
+      (r) => `<tr><td>${r.label}</td><td>${r.providerCharges}</td><td>${r.guarantee}</td></tr>`
+    )
+    .join("");
+  p78.matrixWrap.hidden = rows.length === 0;
+}
+
+async function runP8Compare() {
+  p78.lesson.textContent = "Running all four cases, each on a fresh state…";
+  const res = await fetch("/api/m03/p8/compare", { method: "POST" });
+  const d = await res.json();
+  paintMatrix(d.rows || []);
+  p78.lesson.textContent = d.lesson || "";
+}
+
+function paintP78(d) {
+  const charges = d.providerCharges ?? 0;
+  const steps = d.trace || [];
+  bump(p78.charges, charges);
+  p78.msg.textContent = d.messageOffset == null ? "—" : String(d.messageOffset);
+  bump(p78.committed, d.committedOffset ?? 0);
+  p78.outcome.textContent = d.outcome || "—";
+  p78.outcome.style.color = steps.length === 0 ? "" : charges === 1 ? "var(--ok)" : "var(--warn)";
+  p78.lesson.textContent = d.lesson || "";
+
+  p78.trace.innerHTML = "";
+  if (steps.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "Run a scenario to see the steps.";
+    p78.trace.appendChild(li);
+    return;
+  }
+  steps.forEach((s) => {
+    const li = document.createElement("li");
+    li.textContent = s;
+    if (s.startsWith("CRASH")) li.classList.add("crash");
+    p78.trace.appendChild(li);
+  });
+}
+
+async function loadP78() {
+  const res = await fetch("/api/m03/p78/status");
+  paintP78(await res.json());
+}
+
+async function callP78(path) {
+  p78.lesson.textContent = "Running…";
+  const res = await fetch(`/api/m03${path}`, { method: "POST" });
+  paintP78(await res.json());
+}
+
+document.getElementById("p7Naive").addEventListener("click", () => callP78("/p7/run?mode=naive"));
+document.getElementById("p7Idem").addEventListener("click", () => callP78("/p7/run?mode=idempotent"));
+document
+  .getElementById("p8Commit")
+  .addEventListener("click", () => callP78("/p8/run?order=commit-first&crash=true"));
+document
+  .getElementById("p8Process")
+  .addEventListener("click", () => callP78("/p8/run?order=process-first&crash=true"));
+document
+  .getElementById("p8NoCrash")
+  .addEventListener("click", () => callP78("/p8/run?order=commit-first&crash=false"));
+document.getElementById("p8Compare").addEventListener("click", runP8Compare);
+document.getElementById("p78Reset").addEventListener("click", () => callP78("/p78/reset"));
+
 const NOTES = {
   p1: {
     title: "P1 notes — async off the HTTP request",
@@ -370,6 +471,25 @@ COMMIT
         Postgres holds both the business fact and the outbox intent in one commit.
         Kafka is the transport. If Redis/Kafka is down, the outbox row waits and retries.
       </p>
+
+      <h3>4) Why not skip Kafka and let consumers read the outbox directly?</h3>
+      <p>
+        <strong>Problem statement:</strong> if a scheduler already reads the outbox table, why add Kafka at all — why not let consumers read the outbox table directly?
+      </p>
+      <p class="modal-aside">
+        Analogy: the outbox table is an <strong>outgoing tray</strong> on your desk (safe storage).
+        Kafka is the <strong>post office</strong> (delivers copies to many houses).
+      </p>
+      <ul>
+        <li><strong>DB load:</strong> 5 consumer services polling your main DB hammer your primary database; Kafka takes that load off it.</li>
+        <li><strong>One "sent" flag breaks with many readers:</strong> if one consumer marks a row done, other consumers miss it. In Kafka, each consumer keeps its own bookmark (offset).</li>
+        <li><strong>Tight coupling:</strong> other teams would need your DB credentials and table schema instead of a clean Kafka topic.</li>
+        <li><strong>No replay:</strong> outbox rows get cleaned up; Kafka retains events for days so new services can catch up or reprocess after a bug.</li>
+        <li><strong>Scaling:</strong> Kafka partitions let many consumers run in parallel while keeping same-key events in order.</li>
+      </ul>
+      <p>
+        <strong>When skipping Kafka is fine:</strong> one single consumer inside the same service with low volume. Otherwise, outbox guarantees the write + event are saved together, and Kafka delivers it cleanly.
+      </p>
     `,
   },
   p6: {
@@ -405,6 +525,90 @@ COMMIT
       <p class="modal-aside">
         Lab note: Effects are applied when the fake node “publishes” (inline) so the demo is reliable;
         Kafka still gets the records (sends counter). Same lesson as real multi-node outbox race.
+      </p>
+    `,
+  },
+  p7: {
+    title: "P7 notes — crash after charging, before committing",
+    body: `
+      <p class="modal-aside">
+        P7 vs P8: <strong>P7</strong> asks “what goes wrong if the work runs twice, and how do I stop it?”
+        <strong>P8</strong> asks “which step should go first?” and compares the failure modes side by side.
+      </p>
+
+      <h3>1) The story</h3>
+      <p>
+        The consumer reads “charge £500 for order 7”. The payment provider charges the card.
+        Then the process crashes <strong>before</strong> it commits the offset. Kafka never heard
+        “done”, so after the restart it sends the same message again.
+      </p>
+      <p class="modal-aside">
+        Analogy: a bank teller takes your cheque, stamps the ledger “paid”, and then the lights go out.
+        When you come back and ask again, the teller checks the ledger first. Already stamped? Don’t pay twice.
+      </p>
+
+      <h3>2) Timeline</h3>
+      <pre class="modal-code">offset 0: "charge £500 for PAY-0001"
+  charge  → money moved at the provider
+  CRASH   → bookmark still at offset 0
+restart → Kafka resends offset 0
+  charge  → (no safety check) second £500 charge  ✗</pre>
+
+      <h3>3) Lab buttons</h3>
+      <ol>
+        <li><strong>Naive</strong> — no check. The second attempt charges again → <em>2 charges</em>.</li>
+        <li><strong>With idempotency</strong> — the second attempt finds the payment already recorded → skip → <em>1 charge</em>.</li>
+      </ol>
+
+      <h3>4) The fix: two layers of “have I done this already?”</h3>
+      <ul>
+        <li><strong>Our side:</strong> table <code>m03_processed_payments</code>. Before charging, check whether <code>PAY-0001</code> is already there. If it is, skip.</li>
+        <li><strong>Provider side:</strong> send an <em>idempotency key</em> (here <code>PAY-0001</code>). The provider remembers keys it has seen, so the same key twice means one charge. This covers the gap where we crashed after the provider charged us but before we wrote our own record.</li>
+      </ul>
+      <pre class="modal-code">if processed(paymentId)            → skip
+else provider.charge(key = paymentId) → provider ignores repeats of the key
+     insert processed(paymentId)
+commit offset</pre>
+      <p class="modal-aside">
+        Lab note: the topic is simulated and the crash is a switch, so you can see the exact point.
+        In production the same window exists, just at random moments.
+      </p>
+    `,
+  },
+  p8: {
+    title: "P8 notes — the order of commit and work decides the failure",
+    body: `
+      <h3>1) Two orders, two different failures</h3>
+      <pre class="modal-code">COMMIT first, then CHARGE   → crash in the middle → never charged   (LOST)
+CHARGE first, then COMMIT   → crash in the middle → charged again  (DUPLICATE)
+CHARGE + idempotency key    → crash in the middle → charged once   (SAFE)</pre>
+
+      <h3>2) The three delivery words</h3>
+      <ul>
+        <li><strong>At-most-once:</strong> 0 or 1 times. Never repeated, but can be lost. Comes from committing first.</li>
+        <li><strong>At-least-once:</strong> 1 or more times. Never lost, but can be repeated. This is the usual Kafka setup, so the consumer must be idempotent.</li>
+        <li><strong>Exactly-once effect:</strong> the money moves once. Built from at-least-once delivery plus an idempotency check. A network can’t promise each message arrives exactly once, so this is the goal we actually reach for.</li>
+      </ul>
+
+      <h3>3) The auto-commit trap</h3>
+      <p>
+        Plain Kafka clients can use <strong>auto-commit</strong>: the bookmark is saved on a timer (for example every 5 seconds),
+        whatever your code is doing. If a crash happens after the timer saved the bookmark but before your work finished,
+        that message is skipped for good. That is an accidental at-most-once.
+        Spring Kafka turns auto-commit off and commits after your listener returns, which gives at-least-once.
+        Know which one your client does.
+      </p>
+
+      <h3>4) Lab buttons</h3>
+      <ol>
+        <li><strong>Run all 4 side by side</strong> — the matrix runs each case on a fresh state, so you can compare the outcomes in one table. Start here.</li>
+        <li><strong>Commit first, crash</strong> — the payment is lost and Kafka will never resend it.</li>
+        <li><strong>Charge first, crash</strong> — with the idempotency fix, the retry is skipped and the customer is charged once.</li>
+        <li><strong>Commit first, no crash</strong> — everything looks fine. The bug only shows up when a crash happens, which is why it survives testing.</li>
+      </ol>
+      <p class="modal-aside">
+        Rule of thumb: commit after the work is saved, and make the work idempotent so a repeat is harmless.
+        This lab always runs “charge first” with the fix, because “charge first” without it is P7.
       </p>
     `,
   },

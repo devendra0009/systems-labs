@@ -1,0 +1,222 @@
+.lab .eyebrow {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin: 0 0 0.3rem;
+}
+
+.mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0 0 1.4rem;
+}
+
+.mode {
+  background: rgba(21, 32, 43, 0.85);
+  border: 1px solid var(--panel-edge);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 0.84rem;
+  font-weight: 560;
+  padding: 0.48rem 0.85rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.mode.active {
+  border-color: var(--accent);
+  color: var(--text);
+  background: rgba(46, 196, 182, 0.14);
+}
+
+.mode.soon {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.viz {
+  background: linear-gradient(145deg, rgba(21, 32, 43, 0.95), rgba(12, 18, 24, 0.92));
+  border: 1px solid var(--panel-edge);
+  border-radius: 16px;
+  padding: 1.25rem;
+}
+
+.meters {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 720px) {
+  .meters {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.meter {
+  background: rgba(12, 18, 24, 0.65);
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+}
+
+.meter-label {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.25rem;
+}
+
+.meter-num {
+  font-family: var(--mono);
+  font-size: 1.35rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.meter-num small {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-left: 0.2rem;
+}
+
+.meter-num.scan {
+  font-size: 1rem;
+}
+
+.meter-num.bad { color: var(--warn); }
+.meter-num.good { color: var(--ok); }
+
+.path {
+  background: rgba(46, 196, 182, 0.08);
+  border-left: 3px solid var(--accent);
+  padding: 0.65rem 0.9rem;
+  border-radius: 0 10px 10px 0;
+  font-size: 0.92rem;
+  color: var(--text);
+  margin-bottom: 1rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+}
+
+.go {
+  background: rgba(21, 32, 43, 0.95);
+  border: 1px solid var(--accent);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 0.88rem;
+  font-weight: 560;
+  padding: 0.55rem 0.95rem;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.go:hover:not(:disabled) {
+  background: rgba(46, 196, 182, 0.16);
+}
+
+.go:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.go.warn { border-color: var(--warn); }
+.go.ok { border-color: var(--ok); }
+
+.plan-box {
+  background: #0a1016;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 1rem;
+}
+
+.plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  background: rgba(21, 32, 43, 0.7);
+  border-bottom: 1px solid var(--panel-edge);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.sql-preview {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--accent-2);
+}
+
+.plan-box pre {
+  margin: 0;
+  padding: 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: #cfe4f5;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.notes {
+  background: rgba(12, 18, 24, 0.55);
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-bottom: 0.85rem;
+}
+
+.notes summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 560;
+}
+
+.notes ul {
+  margin: 0.65rem 0 0;
+  padding-left: 1.2rem;
+  line-height: 1.55;
+}
+
+.notes li { margin-bottom: 0.35rem; }
+
+.notes code {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--accent-2);
+}
+
+.formula-title {
+  margin: 0.9rem 0 0.4rem;
+  color: var(--text);
+  font-weight: 560;
+}
+
+.formula {
+  margin: 0 0 0.6rem;
+  padding: 0.7rem 0.9rem;
+  background: #0a1016;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--accent);
+  overflow-x: auto;
+  white-space: pre;
+}

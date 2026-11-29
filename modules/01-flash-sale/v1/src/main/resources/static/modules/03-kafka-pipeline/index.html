@@ -25,6 +25,8 @@
       <button type="button" class="mode" data-problem="p4">P4 Idempotent</button>
       <button type="button" class="mode" data-problem="p5">P5 Poison / DLQ</button>
       <button type="button" class="mode" data-problem="p6">P6 Multi-node publish</button>
+      <button type="button" class="mode" data-problem="p7">P7 Crash before commit</button>
+      <button type="button" class="mode" data-problem="p8">P8 Commit order</button>
     </div>
 
     <section class="viz">
@@ -241,6 +243,69 @@
         <strong>P6:</strong> Two app nodes both relay the same outbox row → two Kafka records → two Effects.
         <em>Claim</em> (SKIP LOCKED) so only one node publishes. Idempotent consumer is the safety net if duplicates slip through.
       </p>
+    </section>
+
+    <section id="panelP78" hidden>
+      <div class="compare p2-board">
+        <article class="product truth">
+          <p class="mod-id">Provider charges (money moved)</p>
+          <p class="price" id="p78Charges">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Message offset</p>
+          <p class="price" id="p78Msg" style="font-size:1rem">—</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Committed offset (next to read)</p>
+          <p class="price" id="p78Committed">0</p>
+        </article>
+        <article class="product cached">
+          <p class="mod-id">Outcome</p>
+          <p class="price" id="p78Outcome" style="font-size:0.95rem">—</p>
+        </article>
+      </div>
+
+      <div class="actions" id="p7Buttons">
+        <button type="button" class="go warn" id="p7Naive">1) Charge, crash, redeliver — NO idempotency</button>
+        <button type="button" class="go" id="p7Idem">2) Charge, crash, redeliver — WITH idempotency</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-notes="p7">How it works (notes)</button>
+      </div>
+
+      <div class="actions" id="p8Buttons" hidden>
+        <button type="button" class="go" id="p8Compare">Run all 4 side by side (matrix)</button>
+        <button type="button" class="go warn" id="p8Commit">1) Commit first, crash → payment LOST?</button>
+        <button type="button" class="go" id="p8Process">2) Charge first, crash → WITH fix</button>
+        <button type="button" class="go ghost" id="p8NoCrash">3) Commit first, NO crash → looks fine</button>
+        <button type="button" class="go ghost" data-refresh>Refresh</button>
+        <button type="button" class="go ghost" data-notes="p8">How it works (notes)</button>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="go ghost" id="p78Reset">Reset P7/P8 (clear charges &amp; offsets)</button>
+      </div>
+
+      <p class="teach" id="p78Lesson">Pick a scenario.</p>
+
+      <div class="table-wrap" id="p8MatrixWrap" hidden>
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th>Case</th>
+              <th>Provider charges</th>
+              <th>Delivery guarantee you actually get</th>
+            </tr>
+          </thead>
+          <tbody id="p8MatrixRows"></tbody>
+        </table>
+      </div>
+
+      <div class="orders-wrap">
+        <h2 class="spiral-title">What happened, step by step</h2>
+        <ol id="p78Trace" class="trace">
+          <li class="empty">Run a scenario to see the steps.</li>
+        </ol>
+      </div>
     </section>
 
     <section class="effects">

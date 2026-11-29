@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Module 05 · Resilience</title>
+  <link rel="stylesheet" href="/portal.css" />
+  <link rel="stylesheet" href="lab.css" />
+</head>
+<body>
+  <main class="portal lab">
+    <p class="nav-back"><a href="/">← Systems Lab</a></p>
+
+    <p class="eyebrow">Module 05 · Resilience</p>
+    <h1 class="brand" id="title">P1 · <span>Timeouts (fail fast)</span></h1>
+    <p class="tagline" id="tagline">
+      Calling a hanging partner without a timeout freezes your server threads.
+      Add a strict timeout so requests fail fast and free resources for other users.
+    </p>
+
+    <div class="mode-row" role="tablist" aria-label="Problem">
+      <button type="button" class="mode active" data-problem="p1">P1 Timeouts</button>
+      <button type="button" class="mode" data-problem="p2">P2 Backoff + Jitter</button>
+      <button type="button" class="mode" data-problem="p3">P3 Circuit breaker</button>
+      <button type="button" class="mode" data-problem="p4">P4 Bulkhead</button>
+      <button type="button" class="mode" data-problem="p5">P5 Fallback</button>
+      <button type="button" class="mode" data-problem="p6">P6 Hedged requests</button>
+      <button type="button" class="mode" data-problem="p7">P7 Retry budget</button>
+      <button type="button" class="mode" data-problem="p8">P8 Deadlines</button>
+    </div>
+
+    <section class="viz">
+      <section id="panelP1">
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Mode</span>
+            <span class="meter-num scan" id="p1Mode">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Thread blocked</span>
+            <span class="meter-num" id="p1Elapsed">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Outcome</span>
+            <span class="meter-num scan" id="p1Outcome">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Partner hang</span>
+            <span class="meter-num">2,500<small>ms</small></span>
+          </div>
+        </div>
+
+        <div class="path" id="p1Note">Partner is hanging for 2,500 ms. Compare No Timeout (blocks thread 2.5s) vs 400 ms Timeout (fails fast).</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p1NoTimeout">1) Call WITHOUT timeout (hangs 2.5s)</button>
+          <button type="button" class="go ok" id="p1WithTimeout">2) Call WITH 400ms timeout (fail fast)</button>
+          <button type="button" class="go warn" id="p1FloodBad">3a) Crash 4-thread server (no timeout → /health dies)</button>
+          <button type="button" class="go ok" id="p1FloodGood">3b) Same flood WITH 400ms timeout (/health lives)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>Downstream partner call log</span>
+            <code class="sql-preview">connect + read timeout</code>
+          </div>
+          <pre id="p1Log">Click "1) Call WITHOUT timeout" then "2) Call WITH 400ms timeout" to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P1 notes — why timeouts are rule #1 of resilience</summary>
+          <ul>
+            <li><strong>No timeout = slow death:</strong> If a partner hangs and your HTTP client waits forever, every incoming user ties up one server thread until your entire app stops responding.</li>
+            <li><strong>Two timeouts to set:</strong> <strong>Connect timeout</strong> (how long to establish TCP, e.g. 200–500 ms) and <strong>Read timeout</strong> (how long to wait for the response body).</li>
+            <li><strong>Fail fast:</strong> Returning a clean <code>504 Gateway Timeout</code> in 400 ms is far better than hanging for 30 seconds and crashing the whole server.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP2" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Succeeded</span>
+            <span class="meter-num" id="p2Succeeded">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Failed</span>
+            <span class="meter-num" id="p2Failed">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Total attempts</span>
+            <span class="meter-num" id="p2Attempts">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Total time</span>
+            <span class="meter-num" id="p2Elapsed">—<small>ms</small></span>
+          </div>
+        </div>
+
+        <div class="path" id="p2Note">12 callers hit a partner during a 180 ms blip (max 4 concurrent). Compare Naive Retry vs Backoff + Jitter.</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p2Naive">1) Naive immediate retry (retry storm)</button>
+          <button type="button" class="go ok" id="p2Backoff">2) Exponential backoff + random jitter</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>12 concurrent callers · up to 3 retries · partner blip 180ms (cap 4)</span>
+            <code class="sql-preview" id="p2Mode">—</code>
+          </div>
+          <pre id="p2Log">Run Naive vs Backoff + Jitter to watch retry storms vs smooth recovery.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P2 notes — retry storms, exponential backoff, and jitter</summary>
+          <ul>
+            <li><strong>Retry storm:</strong> If 12 (or 10,000) callers all retry 10 ms later at the exact same instant, they slam the recovering service in synchronized waves and keep it down.</li>
+            <li><strong>Exponential backoff:</strong> Wait longer after each failure (e.g. <code>100ms → 200ms → 400ms</code>) so the partner gets breathing room.</li>
+            <li><strong>Jitter (randomness):</strong> Add a random offset to each wait so callers spread out smoothly instead of retrying in lockstep.</li>
+            <li><strong>Safety rule:</strong> Only retry <strong>transient</strong> errors (503, timeout) and only on <strong>idempotent</strong> operations (or with an idempotency key)!</li>
+          </ul>
+
+          <p class="formula-title">The backoff + jitter formula (used by “2) Backoff + jitter”):</p>
+          <pre class="formula">wait = 80 × 2^(attempt-1)  +  random(20 to 140 ms)
+         └── exponential ──┘   └──── jitter ────┘</pre>
+          <ul>
+            <li><strong>Exponential part:</strong> the wait doubles each retry (80 → 160 → 320 ms), so the partner gets more room every time.</li>
+            <li><strong>Jitter part:</strong> a random 20–140 ms is added, so callers that failed together retry at slightly different times.</li>
+            <li><strong>Example, attempt 1:</strong> 80 + random(20–140) → wait between 100 and 220 ms.</li>
+            <li><strong>Example, attempt 2:</strong> 160 + random(20–140) → wait between 180 and 300 ms.</li>
+            <li><strong>Example, attempt 3:</strong> 320 + random(20–140) → wait between 340 and 460 ms.</li>
+            <li><strong>Why small numbers?</strong> The lab uses milliseconds so the demo finishes in about a second. Real systems often use seconds (like the 2s / 4s / 8s example), but the formula is the same.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP3" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Breaker state</span>
+            <span class="meter-num scan" id="p3State">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Partner hits</span>
+            <span class="meter-num" id="p3Hits">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Slow fails (300 ms)</span>
+            <span class="meter-num" id="p3Slow">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Fast fails (skipped)</span>
+            <span class="meter-num" id="p3Fast">0</span>
+          </div>
+        </div>
+
+        <div class="path" id="p3Note">Partner is down for the first 1.8 s. Compare No breaker (every call waits) vs Circuit breaker (stops calling after 3 failures).</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p3NoBreaker">1) No breaker (10 calls, all hit the partner)</button>
+          <button type="button" class="go ok" id="p3Breaker">2) Circuit breaker (trips, then recovers)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>10 sequential calls, one every 200 ms (takes about 3–4 s to run)</span>
+            <code class="sql-preview" id="p3Mode">—</code>
+          </div>
+          <pre id="p3Log">Click "1) No breaker" then "2) Circuit breaker" to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P3 notes — the circuit breaker (a house fuse for network calls)</summary>
+          <pre class="formula">CLOSED ──3 failures──▶ OPEN ──cool-down──▶ HALF_OPEN
+  ▲                                            │
+  └────── trial call succeeds ◀────────────────┘
+                 trial call fails ──▶ back to OPEN</pre>
+          <ul>
+            <li><strong>CLOSED (normal):</strong> calls go through. Like a light switch that is on.</li>
+            <li><strong>OPEN (tripped):</strong> after 3 failures, calls are blocked instantly (1 ms) without touching the partner. Like a fuse that blew to protect the house.</li>
+            <li><strong>HALF_OPEN (testing):</strong> after the cool-down, let ONE trial call through. Success → CLOSED. Failure → OPEN again.</li>
+            <li><strong>Why it helps:</strong> a dying partner gets breathing room, and your users stop waiting 300 ms for a call that is known to fail.</li>
+            <li><strong>Where it lives:</strong> one breaker per dependency (payments, shipping, etc.), not one for the whole app. In this lab it is recreated for each run so you can replay it.</li>
+            <li><strong>Pairs with:</strong> timeouts (P1) decide when a call counts as a failure, and fallbacks (P5) decide what the user gets while the breaker is open.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP4" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Payments OK</span>
+            <span class="meter-num" id="p4Payments">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Payments rejected</span>
+            <span class="meter-num" id="p4Rejected">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Catalog OK (of 2)</span>
+            <span class="meter-num scan" id="p4Catalog">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Catalog avg time</span>
+            <span class="meter-num" id="p4CatalogMs">—<small>ms</small></span>
+          </div>
+        </div>
+
+        <div class="path" id="p4Note">Payments are slow and eat the shared pool. Compare Shared pool (catalog starves) vs Bulkhead (catalog keeps its own slots).</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p4Shared">1) Shared pool (4 slots for everyone)</button>
+          <button type="button" class="go ok" id="p4Bulkhead">2) Bulkhead (payments 2 slots, catalog 2 slots)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>6 slow payments (2 s each) + 2 catalog calls (20 ms each)</span>
+            <code class="sql-preview" id="p4Mode">—</code>
+          </div>
+          <pre id="p4Log">Click "1) Shared pool" then "2) Bulkhead" to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P4 notes — bulkheads (watertight compartments on a ship)</summary>
+          <ul>
+            <li><strong>The idea:</strong> a ship is split into compartments. If one floods, the others stay dry. A bulkhead does the same for your app: each dependency gets its own limited set of slots (threads or connections).</li>
+            <li><strong>Shared pool (the bug):</strong> payments filled all 4 slots for 2 seconds, so catalog calls got nothing. Catalog was fast and healthy, but it died because of payments.</li>
+            <li><strong>Bulkhead (the fix):</strong> payments can use at most 2 slots. The other 2 slots are reserved for catalog, so catalog still answers in ~20 ms.</li>
+            <li><strong>Tradeoff:</strong> if a lane is idle, its slots are wasted. You are trading a little peak capacity for protection against one bad neighbour.</li>
+            <li><strong>Real-world form:</strong> separate thread pools per dependency, or a semaphore per outbound client (as in this lab), plus a fast rejection when a lane is full.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP5" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Pages OK (of 5)</span>
+            <span class="meter-num" id="p5Pages">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Pages 500</span>
+            <span class="meter-num" id="p5Fail">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Checkout OK (of 5)</span>
+            <span class="meter-num" id="p5Checkout">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Recs served from</span>
+            <span class="meter-num scan" id="p5Recs">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p5Note">The recommendations partner works for page 1, then goes down. Compare Strict (page fails) vs Fallback (page still loads).</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p5Strict">1) Strict (no fallback)</button>
+          <button type="button" class="go ok" id="p5Fallback">2) Fallback (cache → defaults)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>5 page loads: core checkout + recommendations (recs partner dies after page 1)</span>
+            <code class="sql-preview" id="p5Mode">—</code>
+          </div>
+          <pre id="p5Log">Click "1) Strict" then "2) Fallback" to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P5 notes — graceful degradation (plan B for non-critical features)</summary>
+          <pre class="formula">live recs ──fails──▶ last good copy (cache) ──none yet──▶ static defaults</pre>
+          <ul>
+            <li><strong>The idea:</strong> when a feature that is <em>nice to have</em> fails, show something slightly worse instead of an error page. Like a restaurant that is out of your favourite dish and offers the next best one.</li>
+            <li><strong>Strict (the bug):</strong> the recommendations call failed, so the whole page returned 500. Checkout worked fine, but the user lost it anyway.</li>
+            <li><strong>Fallback (the fix):</strong> serve the last good recommendations (stale, but useful). If there is no cache yet, serve static defaults.</li>
+            <li><strong>Choose what can degrade:</strong> recommendations, reviews, and badges can degrade. Payments and order creation must never be faked with a fallback. You cannot pretend an order was placed.</li>
+            <li><strong>Pairs with:</strong> when the P3 breaker is OPEN, skip straight to the fallback. The user gets the default instantly instead of waiting 300 ms for a call you already know will fail.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP6" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Average read</span>
+            <span class="meter-num" id="p6Avg">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Worst read</span>
+            <span class="meter-num" id="p6Worst">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Reads over 500 ms</span>
+            <span class="meter-num" id="p6Over">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Backup requests sent</span>
+            <span class="meter-num" id="p6Backups">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p6Note">Most reads take 30 ms, but some stall for 1.5 s. Compare Single (wait for the slow one) vs Hedged (send a backup after 100 ms).</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p6Single">1) Single request (wait for the slow one)</button>
+          <button type="button" class="go ok" id="p6Hedged">2) Hedged (backup after 100 ms)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>20 reads · every 5th primary read stalls 1.5 s · backup replica is fast</span>
+            <code class="sql-preview" id="p6Mode">—</code>
+          </div>
+          <pre id="p6Log">Click "1) Single request" then "2) Hedged" to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P6 notes — hedged requests (beating the slowest 5%)</summary>
+          <pre class="formula">send primary ──(no reply in 100 ms)──▶ send backup ──▶ take whichever replies first</pre>
+          <ul>
+            <li><strong>Tail latency:</strong> the average can look fine (30 ms) while a few requests (the "tail") take seconds. Users remember the slowest page they saw.</li>
+            <li><strong>Why it happens:</strong> one replica may be busy with garbage collection, a big query, or a noisy neighbour. The request is stuck on that one replica.</li>
+            <li><strong>Hedging:</strong> if the first reply is late (here 100 ms, roughly the 95th percentile), send the same read to a second replica. Whichever answers first wins, and the other is ignored.</li>
+            <li><strong>Cost:</strong> extra load. Here 4 backups for 20 reads means about 20% more requests, so only hedge after the wait point, never on every call.</li>
+            <li><strong>Safety rule:</strong> only hedge <strong>idempotent reads</strong>. Sending two "charge the card" requests would charge twice (the same rule as the retry lab in P2).</li>
+            <li><strong>Lab note:</strong> the lab rigs every 5th primary read to stall so you see it every time. In real life the stall is random per replica, so the backup helps by chance on each request.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP7" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">User clicks</span>
+            <span class="meter-num" id="p7Clicks">20</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Partner calls (total)</span>
+            <span class="meter-num" id="p7Calls">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Calls per click</span>
+            <span class="meter-num" id="p7PerClick">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Retries refused by budget</span>
+            <span class="meter-num" id="p7Denied">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p7Note">Chain: gateway → service A → service B → partner (dead). Compare Naive (every layer retries) vs Innermost only vs Retry budget.</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p7Naive">1) Naive (every layer retries)</button>
+          <button type="button" class="go" id="p7Innermost">2) Innermost only (B retries)</button>
+          <button type="button" class="go ok" id="p7Budget">3) Retry budget (shared credit)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>20 user clicks against a partner that is dead</span>
+            <code class="sql-preview" id="p7Mode">—</code>
+          </div>
+          <pre id="p7Log">Click "1) Naive" then "3) Retry budget" to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P7 notes — several layers retrying (the multiplication trap)</summary>
+          <pre class="formula">gateway (4 tries) × service A (4 tries) × service B (4 tries) = 64 partner calls for ONE click</pre>
+          <ul>
+            <li><strong>What it means:</strong> each layer retries on its own, so the retries multiply. Like a manager asking a team lead 4 times, and each lead asking a worker 4 times: 16 requests per round.</li>
+            <li><strong>Why it hurts:</strong> the struggling partner gets 64× the traffic, so it can never recover. Your own servers also burn threads on calls that cannot succeed.</li>
+            <li><strong>Fix 1 (innermost only):</strong> only the layer that talks to the partner retries. Simple, but every team has to agree, and it is hard to enforce across many services.</li>
+            <li><strong>Fix 2 (retry budget):</strong> each layer keeps a credit balance. Normal calls add a little credit (about 10%); each retry spends 1 credit. When the budget is empty, retries stop. Retries can never exceed about 10% of normal traffic.</li>
+            <li><strong>Still needed:</strong> backoff + jitter (P2), so the allowed retries also spread out in time. Retry only transient errors on idempotent calls.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP8" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Succeeded (of 6)</span>
+            <span class="meter-num" id="p8Ok">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">User timeouts (504)</span>
+            <span class="meter-num" id="p8Timeouts">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Avg user wait</span>
+            <span class="meter-num" id="p8Avg">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Wasted work after user left</span>
+            <span class="meter-num" id="p8Wasted">—<small>ms</small></span>
+          </div>
+        </div>
+
+        <div class="path" id="p8Note">The user gives up after 800 ms. Compare No deadlines (servers keep working after the user left) vs Deadline propagation (work stops with the user).</div>
+
+        <div class="actions">
+          <button type="button" class="go warn" id="p8NoDeadline">1) No deadlines (B works blindly)</button>
+          <button type="button" class="go ok" id="p8Deadline">2) Deadline propagation (limit travels down)</button>
+        </div>
+
+        <div class="plan-box">
+          <div class="plan-head">
+            <span>6 concurrent requests · user budget 800 ms · A does 100 ms · B takes 200 or 900 ms</span>
+            <code class="sql-preview" id="p8Mode">—</code>
+          </div>
+          <pre id="p8Log">Click "1) No deadlines" then "2) Deadline propagation" to compare.</pre>
+        </div>
+
+        <details class="notes" open>
+          <summary>P8 notes — deadline propagation (pass the time limit down the chain)</summary>
+          <pre class="formula">user budget 800 ms ──▶ gateway ──▶ service A (uses 100 ms) ──▶ service B (must stop by 800 ms)</pre>
+          <ul>
+            <li><strong>The problem:</strong> the user stops waiting after 800 ms, but service B does not know that. It keeps working for 900 ms, so the work done after the user left is wasted.</li>
+            <li><strong>The idea:</strong> the gateway sets a deadline (an absolute "must finish by" time) and passes it down with every call. Like a delivery with a "deliver by 8 pm" note: every courier along the way checks the clock.</li>
+            <li><strong>Each hop:</strong> check the time left before starting work. If there is no time, skip the call. Otherwise, use only the remaining time as the timeout for the next call.</li>
+            <li><strong>Stop cooperatively:</strong> long-running work must check the deadline and stop early. A timeout alone only stops the waiting, not the work already running.</li>
+            <li><strong>In real systems:</strong> gRPC has deadlines built in. For HTTP, teams pass a header such as <code>X-Request-Deadline</code> and read it in each service.</li>
+          </ul>
+        </details>
+      </section>
+    </section>
+
+    <p class="note">
+      Docs: <code>modules/05-resilience/README.md</code>
+    </p>
+  </main>
+
+  <script src="lab.js"></script>
+</body>
+</html>

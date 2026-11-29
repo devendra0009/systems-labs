@@ -196,6 +196,83 @@
   font-family: var(--font);
 }
 
+/* P7 / P8 step-by-step trace */
+.trace {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+  counter-reset: step;
+}
+
+.trace li {
+  counter-increment: step;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  padding: 0.5rem 0.7rem 0.5rem 2.4rem;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--panel-edge);
+  position: relative;
+  line-height: 1.4;
+}
+
+.trace li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0.6rem;
+  color: var(--accent);
+}
+
+.trace li.empty {
+  color: var(--muted);
+  font-family: var(--font);
+}
+
+.trace li.empty::before {
+  content: none;
+}
+
+.trace li.crash {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* P8 comparison matrix */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  margin-bottom: 1rem;
+}
+
+.matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.matrix th,
+.matrix td {
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--panel-edge);
+}
+
+.matrix th {
+  color: var(--muted);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(12, 18, 24, 0.6);
+}
+
+.matrix td {
+  color: var(--text);
+  font-family: var(--mono);
+}
+
 .effect-list .tag {
   display: inline-block;
   margin-right: 0.4rem;

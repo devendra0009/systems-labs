@@ -15,6 +15,9 @@ spring:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
       password: ${SPRING_DATA_REDIS_PASSWORD:}
+      # Render Key Value uses TLS (rediss://). Local Docker Redis does not.
+      ssl:
+        enabled: ${SPRING_DATA_REDIS_SSL:false}
       timeout: 2s
   kafka:
     # Host/IDE → localhost:9092 ; containers → kafka:9093

@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Module 06 · Observability</title>
+  <link rel="stylesheet" href="/portal.css" />
+  <link rel="stylesheet" href="lab.css" />
+</head>
+<body>
+  <main class="portal lab">
+    <p class="nav-back"><a href="/">← Systems Lab</a></p>
+
+    <p class="eyebrow">Module 06 · Observability</p>
+    <h1 class="brand" id="title">P1 · <span>RED metrics per endpoint</span></h1>
+    <p class="tagline" id="tagline">
+      You cannot fix what you cannot see. For every endpoint, count the requests (Rate), count the failures (Errors), and time each one (Duration).
+    </p>
+
+    <div class="mode-row" role="tablist" aria-label="Problem">
+      <button type="button" class="mode active" data-problem="p1">P1 RED metrics</button>
+      <button type="button" class="mode" data-problem="p2">P2 Percentiles</button>
+      <button type="button" class="mode" data-problem="p3">P3 Structured logs</button>
+      <button type="button" class="mode" data-problem="p4">P4 Tracing</button>
+      <button type="button" class="mode" data-problem="p5">P5 USE metrics</button>
+      <button type="button" class="mode" data-problem="p6">P6 SLO alerts</button>
+    </div>
+
+    <section class="viz">
+      <section id="panelP1">
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Requests (Rate)</span>
+            <span class="meter-num" id="p1Requests">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Errors</span>
+            <span class="meter-num" id="p1Errors">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Error rate</span>
+            <span class="meter-num" id="p1ErrorPct">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Endpoints tracked</span>
+            <span class="meter-num" id="p1Endpoints">0</span>
+          </div>
+        </div>
+
+        <div class="path" id="p1Note">Loading…</div>
+
+        <div class="actions">
+          <button type="button" class="go" data-action="traffic" data-count="500">1) Send 500 requests</button>
+          <button type="button" class="go" data-action="traffic" data-count="5000">2) Send 5,000 requests</button>
+          <button type="button" class="go subtle" data-action="reset">Reset metrics</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Endpoint</th>
+                <th>Rate (requests)</th>
+                <th>Errors</th>
+                <th>Error %</th>
+                <th>Duration (avg)</th>
+              </tr>
+            </thead>
+            <tbody id="p1Rows">
+              <tr><td colspan="5" class="empty">No traffic yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="notes" open>
+          <summary>P1 notes — RED: the three numbers every endpoint needs</summary>
+          <ul>
+            <li><strong>Think of a shop counter:</strong> <em>Rate</em> = how many customers came in, <em>Errors</em> = how many left unhappy, <em>Duration</em> = how long each one waited.</li>
+            <li><strong>Why per endpoint:</strong> a total error rate can look fine while one endpoint (<code>/checkout</code>) is on fire. Split by endpoint so you can see <em>which</em> one.</li>
+            <li><strong>Where the numbers come from:</strong> one small piece of code runs for every request (a servlet filter, or Micrometer timers). It records the endpoint name, how long it took, and whether it failed. This lab simulates the same records.</li>
+            <li><strong>Label with the route, not the raw URL:</strong> record <code>/orders/{id}</code>, not <code>/orders/73812</code>. Otherwise every order id becomes a new metric series and the metrics system runs out of memory (called high cardinality).</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP2" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Checkout avg</span>
+            <span class="meter-num" id="p2Avg">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Checkout p95</span>
+            <span class="meter-num" id="p2P95">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Checkout p99</span>
+            <span class="meter-num" id="p2P99">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Checkout max</span>
+            <span class="meter-num" id="p2Max">—<small>ms</small></span>
+          </div>
+        </div>
+
+        <div class="path" id="p2Note">Loading…</div>
+
+        <div class="actions">
+          <button type="button" class="go" data-action="traffic" data-count="500">1) Send 500 requests</button>
+          <button type="button" class="go" data-action="traffic" data-count="5000">2) Send 5,000 requests</button>
+          <button type="button" class="go subtle" data-action="reset">Reset metrics</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Endpoint</th>
+                <th>Avg</th>
+                <th>p50</th>
+                <th>p95</th>
+                <th>p99</th>
+                <th>Max</th>
+              </tr>
+            </thead>
+            <tbody id="p2Rows">
+              <tr><td colspan="6" class="empty">No traffic yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-title">Histogram: how many requests fell into each time bucket</h3>
+        <div id="p2Hist" class="hist"></div>
+
+        <details class="notes" open>
+          <summary>P2 notes — averages lie, percentiles tell the truth</summary>
+          <pre class="formula">avg = (sum of all times) ÷ (number of requests)   → one number, the slow tail disappears
+p99 = the time that 99 out of 100 requests beat          → shows the slowest 1%</pre>
+          <ul>
+            <li><strong>The trap:</strong> 98% of checkouts take 30–80 ms, and 2% take about 1.5 s. The average looks acceptable, but 1 in 50 users waits 1.5 seconds.</li>
+            <li><strong>Percentiles:</strong> p50 is the typical request, p95 is the unlucky 5%, p99 is the unlucky 1%. Alert and set goals on p95 or p99, not the average.</li>
+            <li><strong>Histograms:</strong> instead of storing every time, count how many fell into each bucket (&lt;50 ms, 50–100 ms, …). Prometheus does this, and Grafana computes the percentiles from the buckets.</li>
+            <li><strong>Lab note:</strong> the durations here are simulated numbers, so the percentiles are exact for this data. In a real app they are estimated from buckets, which is why bucket edges matter.</li>
+          </ul>
+        </details>
+
+        <details class="notes">
+          <summary>How to debug and fix a slow p99 (step-by-step playbook)</summary>
+          <pre class="formula">Detective path:  Metrics (which endpoint?) → Trace (which step?) → Logs (why this request?) → USE (what queue/pool was full?)</pre>
+          <ul>
+            <li><strong>1. Compare p50 vs p99 (RED metrics — P1/P2):</strong> if p50 is also slow, the whole server or DB is overloaded. If p50 is fast and only p99 is slow, only <em>some</em> requests are hitting a snag.</li>
+            <li><strong>2. Open 3–5 slow traces (P4):</strong> filter traces where duration &gt; your target and read the waterfall. One long bar = that step is slow. A big empty gap between bars = the request was waiting in line (thread pool, DB pool, or lock).</li>
+            <li><strong>3. Pull that request's JSON logs (P3):</strong> search by <code>requestId</code> / <code>traceId</code>. Look for retries, cache misses, or a giant payload (e.g., a user with 50,000 rows).</li>
+            <li><strong>4. Check resources (USE metrics — P5):</strong> look at DB pool wait time (HikariCP), thread pool saturation, CPU throttling, and Java GC (garbage collection) pauses.</li>
+            <li><strong>Common causes &amp; fixes:</strong>
+              <ul>
+                <li><em>Slow DB bar:</em> run <code>EXPLAIN (ANALYZE, BUFFERS)</code> → add index (M04 P1), kill N+1 with batch/JOIN (P2), keyset pagination instead of deep <code>OFFSET</code> (P5), shorten transactions + <code>lock_timeout</code> (P4).</li>
+                <li><em>Blank gap (waiting in queue):</em> never hold a DB connection during an HTTP call (M04 P3), isolate slow features with a bulkhead (M05 P4), tune/scale pools.</li>
+                <li><em>Slow partner API bar:</em> tight timeout (M05 P1), circuit breaker (P3), fallback for non-critical data (P5), or <strong>hedged requests</strong> for safe reads (M05 P6 — built specifically to cut p99).</li>
+                <li><em>Cache miss tail (99% hit Redis, 1% hit DB):</em> pre-warm hot keys, refresh before expiry, or coalesce duplicate misses.</li>
+                <li><em>"Whale" payload (one huge user):</em> enforce page-size limits, paginate, or move heavy work to a background queue (Kafka).</li>
+                <li><em>In-memory stall:</em> check GC pauses / CPU throttling; reduce allocations, tune GC (e.g. ZGC), or add CPU headroom.</li>
+              </ul>
+            </li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP3" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Orders run</span>
+            <span class="meter-num" id="p3Orders">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Failed orders</span>
+            <span class="meter-num" id="p3Failed">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Failure rate</span>
+            <span class="meter-num" id="p3FailedPct">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Log lines written</span>
+            <span class="meter-num" id="p3Lines">0</span>
+          </div>
+        </div>
+
+        <div class="path" id="p3Note">Loading…</div>
+
+        <div class="actions">
+          <button type="button" class="go" data-action="p3burst" data-count="20">1) Send 20 orders in parallel</button>
+          <button type="button" class="go" data-action="p3burst" data-count="60">2) Send 60 orders in parallel</button>
+        </div>
+
+        <h3 class="sub-title">Plain text log — what most apps print by default</h3>
+        <pre class="log-box" id="p3Plain">No logs yet.</pre>
+
+        <h3 class="sub-title">Structured JSON log — same events, with IDs you can search</h3>
+        <pre class="log-box" id="p3Json">No logs yet.</pre>
+
+        <h3 class="sub-title">Pick a failed order to follow it end to end</h3>
+        <div class="chips" id="p3Ids"><span class="muted">Run orders first.</span></div>
+        <pre class="log-box small" id="p3Detail">Click a failed request ID above. You will see only that order's lines.</pre>
+
+        <details class="notes" open>
+          <summary>P3 notes — structured logs and the request ID (correlation ID)</summary>
+          <pre class="formula">plain:  10:14:03.120  ERROR  payment declined              ← which order??
+json:   {"requestId":"req-007","orderId":"ORD-1007","service":"payment","level":"ERROR","msg":"payment declined", ...}
+search: requestId = "req-007"  → 5 lines, the whole story of that one order</pre>
+          <ul>
+            <li><strong>What a log is:</strong> a line of text the app writes when something happens, like a diary entry. "Payment declined" is one entry.</li>
+            <li><strong>The problem:</strong> 60 orders run at the same time, so their lines are mixed together. A plain line says what happened but not <em>to whom</em>.</li>
+            <li><strong>The fix — a request ID:</strong> when a request arrives, make one random ID (like <code>req-007</code>). Put that same ID on every line written while handling it. This ID is also called a <em>correlation ID</em> (it links lines that belong together).</li>
+            <li><strong>Why JSON:</strong> each line is a set of named fields (<code>requestId</code>, <code>service</code>, <code>level</code>). Log tools can filter by any field, but they cannot filter free text well.</li>
+            <li><strong>Real Java world:</strong> the ID is stored in a per-thread context (SLF4J's <code>MDC</code>). A filter sets it at the start of each request and clears it at the end. Every <code>log.info(...)</code> then adds it automatically, so code does not have to pass it around.</li>
+            <li><strong>Forward the ID:</strong> when this service calls another service, send the ID in a header (for example <code>X-Request-Id</code>), so the next service logs the same ID.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP4" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Total checkout</span>
+            <span class="meter-num" id="p4Total">—<small>ms</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Slowest step</span>
+            <span class="meter-num" id="p4Bottleneck" style="font-size:0.95rem">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Spans in trace</span>
+            <span class="meter-num" id="p4Spans">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Trace ID</span>
+            <span class="meter-num" id="p4Trace" style="font-size:0.95rem">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p4Note">Loading…</div>
+
+        <div class="actions">
+          <button type="button" class="go" data-action="p4checkout" data-scenario="normal">1) Normal checkout</button>
+          <button type="button" class="go" data-action="p4checkout" data-scenario="slowPayment">2) Payment partner is slow</button>
+          <button type="button" class="go" data-action="p4checkout" data-scenario="slowDb">3) Database insert is slow</button>
+        </div>
+
+        <h3 class="sub-title">Waterfall: each bar is one step (span) of the checkout</h3>
+        <div class="waterfall" id="p4Waterfall">
+          <p class="muted">Click a scenario to create a trace.</p>
+        </div>
+
+        <h3 class="sub-title">Trace context passed between services (the traceparent header)</h3>
+        <ul class="hop-list" id="p4Headers"></ul>
+
+        <details class="notes" open>
+          <summary>P4 notes — one request, many steps, one trace ID</summary>
+          <pre class="formula">traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+             ↑           ↑ trace ID (same everywhere)     ↑ parent span ID  ↑ flags</pre>
+          <ul>
+            <li><strong>Trace:</strong> the whole journey of one request, like a delivery tracking number. Every step shares the same <em>trace ID</em>.</li>
+            <li><strong>Span:</strong> one step inside the trace, with a start time and a duration. In the waterfall, a long bar means a slow step. A span's <em>parent</em> is the step that called it.</li>
+            <li><strong>Why it helps:</strong> the checkout took about 1 second. Logs or averages only say "checkout is slow". The waterfall shows the payment bar is the slow one, so you know where to look.</li>
+            <li><strong>How the ID travels:</strong> each service puts the trace ID and its own span ID in the <code>traceparent</code> header when it calls the next service. The next service reads them and creates a child span. This header format is the W3C Trace Context standard.</li>
+            <li><strong>Math for the waterfall:</strong> bar left edge = start ÷ total × 100%, bar width = duration ÷ total × 100%. Example: start 300 ms, duration 150 ms, total 1000 ms → left 30%, width 15%.</li>
+            <li><strong>Lab note:</strong> durations are simulated, so the trace appears instantly. Real tools (Jaeger, Zipkin, OpenTelemetry) store the same spans and draw this same chart.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP5" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Status</span>
+            <span class="meter-num" id="p5Status" style="font-size:0.95rem">—</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Peak Utilization</span>
+            <span class="meter-num" id="p5Util">—<small>%</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Saturation (waiting)</span>
+            <span class="meter-num" id="p5Sat">0</span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Errors</span>
+            <span class="meter-num" id="p5Err">0</span>
+          </div>
+        </div>
+
+        <div class="path" id="p5Note">Loading…</div>
+
+        <div class="actions">
+          <button type="button" class="go" data-action="p5sim" data-scenario="normal">1) Normal traffic</button>
+          <button type="button" class="go" data-action="p5sim" data-scenario="building">2) Silent saturation (errors = 0!)</button>
+          <button type="button" class="go" data-action="p5sim" data-scenario="saturated">3) Cliff hit (timeouts &amp; 503s)</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Resource</th>
+                <th>Utilization (active / max)</th>
+                <th>Saturation (waiting)</th>
+                <th>Errors</th>
+                <th>What is waiting</th>
+              </tr>
+            </thead>
+            <tbody id="p5Rows">
+              <tr><td colspan="5" class="empty">Click a scenario above.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="notes" open>
+          <summary>P5 notes — USE metrics: catch the traffic jam before errors start</summary>
+          <pre class="formula">RED = watches REQUESTS   (Rate, Errors, Duration)        → "are users hurting right now?"
+USE = watches RESOURCES  (Utilization, Saturation, Errors) → "is a pool/queue about to blow up?"</pre>
+          <ul>
+            <li><strong>Utilization:</strong> how busy a resource is (e.g., 10 out of 10 DB connections in use = 100%).</li>
+            <li><strong>Saturation:</strong> how much extra work is <em>waiting in line</em> because the resource is full (e.g., 14 requests waiting for a DB connection).</li>
+            <li><strong>Errors:</strong> failures from the resource itself (e.g., HikariCP connection timeout, HTTP 503 thread pool full).</li>
+            <li><strong>Why USE saves you:</strong> in scenario 2 ("Silent saturation"), <strong>Errors = 0</strong>! If you only watch error rate, your dashboard looks green right up until the cliff. Watching <em>Saturation</em> warns you minutes earlier.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="panelP6" hidden>
+        <div class="meters">
+          <div class="meter">
+            <span class="meter-label">Current error rate</span>
+            <span class="meter-num" id="p6Err">—<small>%</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Burn rate</span>
+            <span class="meter-num" id="p6Burn">—<small>×</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Budget empty in</span>
+            <span class="meter-num" id="p6Days">—<small>days</small></span>
+          </div>
+          <div class="meter">
+            <span class="meter-label">Alert action</span>
+            <span class="meter-num" id="p6Action" style="font-size:0.92rem">—</span>
+          </div>
+        </div>
+
+        <div class="path" id="p6Note">Loading…</div>
+
+        <div class="actions">
+          <button type="button" class="go" data-action="p6sim" data-scenario="healthy">1) Healthy (0.05%)</button>
+          <button type="button" class="go" data-action="p6sim" data-scenario="blip">2) Tiny blip (0.2%)</button>
+          <button type="button" class="go" data-action="p6sim" data-scenario="slowBurn">3) Slow burn (0.3%)</button>
+          <button type="button" class="go" data-action="p6sim" data-scenario="fastBurn">4) Fast burn outage (1.5%)</button>
+        </div>
+
+        <details class="notes" open>
+          <summary>P6 notes — SLOs, error budget, and burn-rate alerts</summary>
+          <pre class="formula">SLO = 99.9% over 30 days   →   Error budget = 0.1% (43.2 min of downtime per month)
+Burn rate = current error rate ÷ 0.1%
+  • 1×    → lasts all 30 days (normal)
+  • 3×    → empty in 10 days  → file a ticket for work hours
+  • 14.4× → empty in ~2 days  → PAGE ON-CALL NOW!</pre>
+          <ul>
+            <li><strong>SLO = Service Level Objective:</strong> the internal goal you aim for (e.g., "99.9% of requests succeed over 30 days"). It is a target for your team.</li>
+            <li><strong>SLI = Service Level Indicator:</strong> the number you actually measure (e.g., "99.95% of requests succeeded this month"). It is your report-card score.</li>
+            <li><strong>SLA = Service Level Agreement:</strong> the promise you make to a customer, usually in a contract with penalties (e.g., "uptime below 99.5% → refund"). Usually looser than the SLO, so you have a safety margin.</li>
+            <li><strong>Order:</strong> measure the SLI → compare it to the SLO → sign an SLA only when you can comfortably hit it.</li>
+            <li><strong>Error budget:</strong> the room for mistakes you are allowed (`100% - SLO = 0.1%`). Think of it like a monthly spending allowance.</li>
+            <li><strong>Burn rate:</strong> how fast you are spending that allowance. Alerting on <em>fast burn</em> stops 3 AM false alarms from tiny blips while still waking someone up immediately for real outages.</li>
+            <li><strong>What is a "tiny blip"?</strong> A short, small burst of errors that fixes itself (e.g., 2 failed requests out of 1,000 for 30 seconds while a partner API hiccups). It spends a sliver of the budget and nothing stays broken.</li>
+            <li><strong>Why a naive alert is bad:</strong> "page me if errors &gt; 0" wakes the on-call developer for those 2 failures. After many false alarms, they start ignoring pages. This is called <em>alert fatigue</em>, and it is dangerous because the next real outage can get ignored too.</li>
+            <li><strong>How burn-rate alerts ignore blips:</strong> they check a time window, such as "the last 5 minutes <em>and</em> the last hour are both burning fast." A short spike doesn't fill those windows, so it stays quiet. A sustained outage does.</li>
+          </ul>
+        </details>
+      </section>
+    </section>
+
+    <p class="note">
+      Docs: <code>modules/06-observability/README.md</code>
+    </p>
+  </main>
+
+  <script src="lab.js"></script>
+</body>
+</html>
